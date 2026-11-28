@@ -102,9 +102,9 @@ El siguiente diagrama representa la topología de infraestructura desplegada en 
 ### Topología Integral de Infraestructura en AWS
 Representa todos los componentes aprovisionados en la región `us-east-1` (VPC, Subred, API Gateway, S3, EC2, Cognito, DynamoDB e IAM):
 
-![Diagrama de arquitectura AWS de EduStream](docs/arquitectura-aws.svg)
+![Diagrama de arquitectura AWS de EduStream](docs/solucion.png)
 
-> La definición como código de este diagrama se encuentra en [`docs/arquitectura-aws.yaml`](docs/arquitectura-aws.yaml).
+> El diagrama de solución de la entrega final se encuentra en [`docs/solucion.png`](docs/solucion.png).
 
 ### Servicios y responsabilidades
 
