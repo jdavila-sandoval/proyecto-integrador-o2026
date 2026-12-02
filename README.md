@@ -1,274 +1,202 @@
 # EduStream
 
-Plataforma académica para publicar y consultar material audiovisual organizado por materia. Los docentes suben videos y los alumnos los consultan y reproducen, con autenticación real y almacenamiento en AWS.
+Repositorio audiovisual universitario. Los docentes publican videos y los alumnos los consultan y reproducen. Aplicación web desplegada en AWS.
 
-## Integrantes
+## Tecnologías
 
-- Fabián Patricio Gaxiola Valades.
-- José Ignacio Dávila Sandoval.
-
-## Código y rama de trabajo
-
-Los cambios más recientes están en el repositorio remoto, en la rama **`feat/conectar-front-back`**:
-
-```bash
-git clone https://github.com/jdavila-sandoval/proyecto-integrador-o2026.git
-cd proyecto-integrador-o2026
-git checkout feat/conectar-front-back
-```
-
-Actualización de este documento: 26 de noviembre de 2026.
-
-## Estado actual
-
-El flujo principal funciona de extremo a extremo, probado con `curl` y desde la interfaz React: inicio de sesión, roles, catálogo, alta con archivo real, subida directa a S3 y reproducción.
-
-| Componente | Estado |
+| Capa | Tecnología |
 |---|---|
-| Frontend React, TypeScript y Vite | Funcional; se ejecuta en local con `npm run dev` |
-| Autenticación con Cognito (Hosted UI, OIDC) | Funcional |
-| Autorización por grupo (`docentes`, `alumnos`) | Funcional en la API y en las rutas del frontend |
-| Backend FastAPI en Docker sobre EC2 | Funcional |
-| API Gateway (REST, stage `dev`) con autorizador de Cognito | Funcional |
-| DynamoDB: `EduStream_Videos` y `EduStream_Subjects` | Funcional |
-| Bucket S3 privado `edustream-videos-storage` (`us-east-1`) | Funcional |
-| Subida de video (URL POST prefirmada, directo desde el navegador) | Funcional |
-| Reproducción (URL GET prefirmada de corta duración) | Funcional |
-| Catálogo, detalle, panel del docente y alta | Conectados a la API real |
-
-### Qué puede hacer cada rol
-
-| Acción | Alumno | Docente |
-|---|---|---|
-| Iniciar sesión con Cognito | Sí | Sí |
-| Ver catálogo y materias | Sí | Sí |
-| Ver detalle y reproducir | Sí | Sí |
-| Publicar video (metadatos + archivo) | No | Sí |
-
-### Endpoints del backend
-
-| Método y ruta | Acceso | Descripción |
-|---|---|---|
-| `GET /health` | Público | Comprobación de vida del servicio |
-| `GET /me` | Usuario autenticado | Datos del usuario y su rol |
-| `GET /subjects` | Usuario autenticado | Materias disponibles |
-| `GET /videos` | Usuario autenticado | Catálogo de videos |
-| `GET /videos/{video_id}` | Usuario autenticado | Detalle de un video |
-| `POST /videos` | Grupo `docentes` | Crea el registro (`status: pending`) y devuelve la subida prefirmada |
-| `POST /videos/{video_id}/complete` | Grupo `docentes` | Verifica el objeto en S3 y marca el video como `ready` |
-| `GET /videos/{video_id}/playback` | Usuario autenticado | Devuelve una URL prefirmada para reproducir |
-
-### Modelo de datos
-
-- **`EduStream_Videos`**: identificador del video, título, `subject_id`, nombre y código de la materia, unidad, descripción, `visibility`, `owner_sub`, `status` (`pending` o `ready`), `object_key`, `content_type`, `size_bytes` y fecha de registro.
-- **`EduStream_Subjects`**: `id`, `name` y `code` de cada materia (por ejemplo `SUB-NUBE`, "Desarrollo en la Nube", `NUBE-01`).
-- **S3**: los archivos se guardan en `videos/{video_id}/original.mp4` (o la extensión que corresponda al tipo de contenido).
+| Frontend | React, TypeScript, Vite; servido con Nginx en contenedor |
+| API | Amazon API Gateway (REST, stage `dev`) |
+| Backend | FastAPI en Docker sobre EC2 |
+| Base de datos | Amazon DynamoDB |
+| Almacenamiento | Amazon S3, bucket privado `edustream-videos-storage` (`us-east-1`) |
+| Autenticación | Amazon Cognito, grupos `docentes` y `alumnos` |
+| Despliegue web | Amazon ECR, ECS, Application Load Balancer y API Gateway HTTP (HTTPS) |
 
 ## Arquitectura
 
-El siguiente diagrama muestra todos los servicios de nube utilizados, de la red al almacenamiento.
-
 ```mermaid
-flowchart TB
-    user(["Usuario<br/>docente o alumno"])
+flowchart LR
+    U[Usuario<br/>navegador] -->|HTTPS| WAPI[API Gateway HTTP<br/>URL pública del frontend]
+    WAPI -->|HTTP| ALB[ALB edustream-web-alb<br/>sg-web-alb]
+    ALB --> ECS[ECS: contenedor Nginx<br/>React/Vite<br/>sg-web-task]
+    ECR[(ECR<br/>edustream-web)] -. imagen .-> ECS
 
-    subgraph CLIENT["Cliente"]
-        react["Frontend React + TypeScript + Vite<br/>(ejecución local, localhost:5173)"]
-    end
-
-    subgraph AWS["AWS · región us-east-1"]
-
-        subgraph IDENTITY["Identidad"]
-            cognito["Amazon Cognito<br/>User Pool + Hosted UI<br/>Grupos: docentes, alumnos"]
-        end
-
-        subgraph EDGE["Entrada de la API"]
-            apigw["Amazon API Gateway (REST)<br/>Stage dev<br/>Autorizador Cognito, CORS,<br/>política de recursos por IP"]
-        end
-
-        subgraph NETWORK["Red · Amazon VPC"]
-            subgraph SUBNET["Subred pública"]
-                sg["Security Group<br/>entrada al puerto de la API"]
-                ec2["Amazon EC2<br/>Docker: contenedor FastAPI<br/>Uvicorn :8000"]
-            end
-        end
-
-        iam["AWS IAM<br/>LabRole (perfil de instancia)<br/>acceso a DynamoDB y S3"]
-
-        subgraph DATA["Datos"]
-            ddbv[("Amazon DynamoDB<br/>EduStream_Videos")]
-            ddbs[("Amazon DynamoDB<br/>EduStream_Subjects")]
-            s3[("Amazon S3<br/>edustream-videos-storage<br/>bucket privado + CORS")]
-        end
-    end
-
-    user --> react
-    react -- "1. Login OIDC (código + PKCE)" --> cognito
-    cognito -- "id_token (JWT) con grupo" --> react
-    react -- "2. HTTPS + Bearer token" --> apigw
-    apigw -. "valida el JWT" .-> cognito
-    apigw -- "3. HTTP proxy" --> sg
-    sg --> ec2
-    ec2 -- "lee y escribe metadatos" --> ddbv
-    ec2 -- "lee materias" --> ddbs
-    ec2 -- "genera URLs prefirmadas<br/>y verifica objetos" --> s3
-    iam -. "credenciales temporales" .-> ec2
-    react -- "4. POST prefirmado (subida directa)" --> s3
-    s3 -- "5. GET prefirmado (reproducción)" --> react
+    U -->|Login OAuth| COG[Cognito<br/>docentes / alumnos]
+    U -->|HTTPS + token| API[API Gateway REST<br/>stage dev]
+    API --> EC2[EC2: FastAPI en Docker]
+    EC2 --> DDB[(DynamoDB<br/>metadatos)]
+    EC2 -->|URL prefirmada| S3[(S3 privado<br/>edustream-videos-storage)]
+    U -->|PUT/POST directo<br/>URL prefirmada| S3
+    U -->|GET video<br/>URL prefirmada| S3
 ```
 
-### Qué hace cada servicio
+El frontend se publica con una URL HTTPS de API Gateway HTTP que reenvía al ALB. CloudFront no estuvo disponible, porque el rol `voclabs` del Learner Lab no tiene permiso `cloudfront:CreateDistribution`.
 
-| Servicio | Función en EduStream |
-|---|---|
-| **Amazon Cognito** | Registra usuarios, emite el `id_token` y define el rol mediante los grupos `docentes` y `alumnos`. Provee la pantalla de inicio de sesión (Hosted UI). |
-| **Amazon API Gateway** | Única puerta de entrada pública de la API. Valida el token con el autorizador de Cognito, aplica CORS y restringe orígenes por IP con una política de recursos. Reenvía las peticiones al backend con integración HTTP proxy. |
-| **Amazon VPC** | Red privada lógica donde vive la instancia. Define la subred y el enrutamiento. |
-| **Security Group** | Cortafuegos de la instancia: solo permite el tráfico necesario hacia el puerto de la API (y SSH para administración). |
-| **Amazon EC2 + Docker** | Ejecuta el contenedor con FastAPI. Concentra la lógica de negocio y la autorización por grupo. |
-| **AWS IAM (`LabRole`)** | El perfil de instancia entrega credenciales temporales al contenedor. No hay llaves incrustadas en la imagen ni en Git. |
-| **Amazon DynamoDB** | Persistencia de videos y materias. |
-| **Amazon S3** | Almacena los archivos de video en un bucket privado. El acceso es solo mediante URLs prefirmadas de corta duración. |
+## Flujos
 
-> **Pendiente de confirmar por el equipo:** el diagrama muestra la integración de API Gateway con el backend como HTTP proxy hacia la instancia EC2. Si en el despliegue se usa un VPC Link con un balanceador (NLB o ALB), o un nombre de subred o grupo de seguridad específico, actualizar esta sección con esos nombres reales.
-
-## Flujo actual
-
-Publicación de un video por un docente y su reproducción posterior por cualquier usuario autenticado:
+### Autenticación
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor D as Docente
-    participant R as React (navegador)
+    actor U as Usuario
+    participant F as Frontend React
     participant C as Cognito
-    participant G as API Gateway
-    participant B as FastAPI (EC2 + Docker)
-    participant T as DynamoDB
-    participant S as S3 (privado)
-    actor A as Alumno
-
-    D->>R: Abre la aplicación
-    R->>C: Redirección al Hosted UI (OIDC, PKCE)
-    C-->>R: id_token con grupo docentes
-    R->>G: GET /me (Bearer token)
-    G->>C: Valida el token
-    G->>B: Reenvía la petición
-    B-->>R: Rol: docente
-
-    Note over D,R: Alta de un video
-    D->>R: Elige archivo (.mp4 o .webm, hasta 500 MB) y completa el formulario
-    R->>G: POST /videos (metadatos, content_type, size_bytes)
-    G->>B: Reenvía (solo grupo docentes)
-    B->>T: Busca la materia en EduStream_Subjects
-    B->>T: Guarda el video con status pending
-    B->>S: Genera POST prefirmado
-    B-->>R: Registro + URL y campos de subida
-    R->>S: POST multipart directo con el archivo (barra de progreso)
-    S-->>R: 204 No Content
-    R->>G: POST /videos/{id}/complete
-    G->>B: Reenvía
-    B->>S: Verifica que el objeto existe
-    B->>T: Actualiza status a ready
-    B-->>R: Video listo
-    R-->>D: Redirige al detalle del video
-
-    Note over A,R: Reproducción
-    A->>R: Abre el detalle de un video
-    R->>G: GET /videos/{id}
-    G->>B: Reenvía
-    B->>T: Lee el registro
-    B-->>R: Metadatos con status ready
-    R->>G: GET /videos/{id}/playback
-    G->>B: Reenvía
-    B->>S: Genera GET prefirmado
-    B-->>R: URL temporal
-    R->>S: El reproductor descarga el video con la URL
-    S-->>R: Contenido del video
+    participant A as API Gateway
+    participant B as FastAPI
+    U->>F: Abre la aplicación
+    F->>C: Redirige al login
+    C-->>F: Retorna con código y tokens
+    F->>A: GET /me (token)
+    A->>B: Reenvía petición
+    B-->>F: Datos del usuario y grupo
+    F-->>U: Vista según grupo (docente o alumno)
 ```
 
-Si la URL prefirmada caduca durante la sesión, el reproductor solicita una nueva una vez antes de mostrar el error.
+### Publicación de un video (docente)
 
-## Cómo ejecutar
+```mermaid
+sequenceDiagram
+    actor D as Docente
+    participant F as Frontend
+    participant B as API / FastAPI
+    participant DB as DynamoDB
+    participant S as S3
+    D->>F: Completa metadatos y elige archivo
+    F->>B: Crea el video (metadatos)
+    B->>DB: Registro con estado pending
+    B-->>F: URL prefirmada de subida
+    F->>S: Sube el archivo directamente
+    S-->>F: Confirmación
+    F->>B: Finaliza la subida
+    B->>DB: Estado cambia a publicado
+    B-->>F: Video disponible
+```
 
-### Frontend
+### Reproducción
+
+```mermaid
+sequenceDiagram
+    actor U as Usuario
+    participant F as Frontend
+    participant B as API / FastAPI
+    participant S as S3
+    U->>F: Abre un video del catálogo
+    F->>B: Solicita la reproducción (token)
+    B->>S: Genera URL prefirmada temporal
+    B-->>F: URL prefirmada
+    F->>S: GET del video
+    S-->>U: Stream en el reproductor
+```
+
+## Despliegue del frontend
+
+```mermaid
+flowchart LR
+    DEV[Código<br/>feat/conectar-front-back] --> BUILD[docker build<br/>--build-arg VITE_*]
+    BUILD --> ECR[(ECR<br/>edustream-web:latest)]
+    ECR --> ECS[ECS<br/>force-new-deployment]
+    ECS --> TG[Target group<br/>edustream-tg-web]
+    TG --> ALB[ALB] --> HTTP[API Gateway HTTP<br/>HTTPS]
+```
+
+### Variables de compilación
+
+Vite incorpora los valores en el momento del `build`. Hay que pasarlos todos como `--build-arg`, porque el `Dockerfile` declara un `ARG`/`ENV` para cada uno. Un `ARG` sin valor queda vacío y anula el contenido de `.env.local`.
+
+| Variable | Contenido |
+|---|---|
+| `VITE_COGNITO_AUTHORITY` | Autoridad del user pool |
+| `VITE_COGNITO_CLIENT_ID` | Cliente de la aplicación |
+| `VITE_COGNITO_DOMAIN` | Dominio de Cognito |
+| `VITE_COGNITO_REDIRECT_URI` | URL pública del frontend |
+| `VITE_COGNITO_LOGOUT_URI` | URL pública del frontend |
+| `VITE_API_URL` | `https://i08xd81pvb.execute-api.us-east-1.amazonaws.com/dev` |
+
+### Comandos
 
 ```bash
-npm install
-cp .env.example .env   # completar con los valores reales
+ACCOUNT_ID=
+REGION=us-east-1
+REPO=$ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com/edustream-web
+WEB=[https://wnzgo4a0wi.execute-api.us-east-1.amazonaws.com](https://wnzgo4a0wi.execute-api.us-east-1.amazonaws.com)
+API=[https://i08xd81pvb.execute-api.us-east-1.amazonaws.com/dev](https://i08xd81pvb.execute-api.us-east-1.amazonaws.com/dev)
+
+set -a; source .env.local; set +a
+
+sudo docker build --no-cache --platform linux/amd64 -t $REPO:latest \
+  --build-arg VITE_COGNITO_AUTHORITY="$VITE_COGNITO_AUTHORITY" \
+  --build-arg VITE_COGNITO_CLIENT_ID="$VITE_COGNITO_CLIENT_ID" \
+  --build-arg VITE_COGNITO_DOMAIN="$VITE_COGNITO_DOMAIN" \
+  --build-arg VITE_COGNITO_REDIRECT_URI="$WEB" \
+  --build-arg VITE_COGNITO_LOGOUT_URI="$WEB" \
+  --build-arg VITE_API_URL="$API" .
+
+aws ecr get-login-password --region $REGION | sudo docker login --username AWS --password-stdin $ACCOUNT_ID.dkr.ecr.$REGION.amazonaws.com
+sudo docker push $REPO:latest
+aws ecs update-service --cluster <cluster> --service <servicio> --force-new-deployment --region $REGION
+```
+
+### Red y seguridad
+
+| Recurso | Regla |
+|---|---|
+| `sg-web-alb` | Entrada TCP 80 desde `0.0.0.0/0`, necesaria para que API Gateway alcance el ALB |
+| `sg-web-task` | Entrada TCP 80 solo desde `sg-web-alb` |
+| Target group `edustream-tg-web` | Health check HTTP en `/` |
+| Bucket S3 | Privado; CORS permite el origen del frontend |
+| Cognito | URL de retorno y de cierre de sesión incluyen la URL pública |
+
+### Rutas del API HTTP del frontend
+
+| Ruta | Integración |
+|---|---|
+| `GET /` | `http://<DNS-del-ALB>/` |
+| `GET /{proxy+}` | `http://<DNS-del-ALB>/{proxy}` (sin `+` en la URL) |
+
+Nginx devuelve `index.html` en las rutas internas con `try_files $uri /index.html;`.
+
+## Ejecución local
+
+```bash
+npm ci
 npm run dev
 ```
 
-Variables del frontend (`.env`; ninguna es secreta, pero no se versiona el archivo real):
+Crea `.env.local` con las variables `VITE_*` de la tabla anterior, usando `http://localhost:5173` como URI de retorno. Las URL locales deben estar registradas también en Cognito.
 
-```env
-VITE_COGNITO_AUTHORITY=
-VITE_COGNITO_CLIENT_ID=
-VITE_COGNITO_REDIRECT_URI=
-VITE_COGNITO_LOGOUT_URI=
-VITE_COGNITO_DOMAIN=
-VITE_API_URL=
-```
+## Permisos por rol
 
-`VITE_API_URL` debe apuntar al stage `dev` de API Gateway. La URI de redirección y la de cierre de sesión deben coincidir con las registradas en el cliente de aplicación de Cognito.
+| Acción | Docente | Alumno |
+|---|---|---|
+| Ver catálogo | Sí | Sí |
+| Reproducir videos | Sí | Sí |
+| Publicar videos | Sí | No |
 
-### Backend (Docker en EC2)
+## Pruebas realizadas
 
-```bash
-cd src/backend
-docker build -t edustream-api .
-docker run -d --name edustream-api --restart unless-stopped \
-  -p 8000:8000 \
-  -e VIDEOS_BUCKET=edustream-videos-storage \
-  -e <variables de Cognito del backend> \
-  edustream-api
-```
+- Catálogo, alta de metadatos, subida directa a S3, finalización y reproducción con URL prefirmada, probados por API.
+- Publicación y reproducción desde React.
+- Imagen del frontend compilada, subida a ECR y servida detrás del ALB.
 
-- Las variables de Cognito que lee el backend (usuario y cliente de la aplicación) se definen en `src/backend/app`; completar el comando con los valores reales.
-- La instancia debe tener asociado el perfil IAM `LabRole`, con permisos sobre DynamoDB y S3 (`PutObject` y `GetObject` sobre el bucket). No se guardan credenciales en la imagen.
-- Comprobación: `curl http://localhost:8000/health` desde la instancia.
+## Limitaciones conocidas
 
-### Prueba rápida con `curl`
+- `visibility` se guarda, pero no restringe el acceso a los videos.
+- Una subida fallida puede dejar registros en estado `pending`.
+- La duración y las vistas son valores fijos, no datos reales.
+- El ALB acepta tráfico público en el puerto 80, aceptable en el entorno de laboratorio.
+- La URL del frontend usa API Gateway porque CloudFront estaba bloqueado.
 
-```bash
-API="https://<id>.execute-api.us-east-1.amazonaws.com/dev"
-TOKEN="<id_token de un docente>"
+## Operación en AWS Learner Lab
 
-curl -s "$API/me" -H "Authorization: Bearer $TOKEN"
-curl -s "$API/subjects" -H "Authorization: Bearer $TOKEN"
-```
+Al reiniciar el laboratorio, verifica que `LabRole` esté asignado a la instancia EC2, que `VIDEOS_BUCKET` apunte a `edustream-videos-storage`, y que las reglas de IP de API Gateway no bloqueen el acceso. Las credenciales y las IP públicas pueden cambiar.
 
-## Fuera de alcance por el momento
+## Repositorio
 
-Estos puntos no están implementados en esta entrega y no deben presentarse como funcionalidad completa:
+Rama con los últimos cambios: `feat/conectar-front-back`.
 
-- **Control de acceso por `visibility`**: el campo se guarda y se muestra, pero no restringe nada. Un video "Privado para el grupo" lo puede ver cualquier usuario autenticado.
-- **Duración y vistas reales**: `duration` (`00:00`) y `views` (`0`) son valores de compatibilidad, no métricas. Por eso no se muestran en el detalle.
-- **Edición y eliminación** de videos desde la API y la interfaz.
-- **Autorización por propietario**: `owner_sub` se guarda, pero aún no se usa para limitar quién puede modificar un recurso.
-- **Miniaturas y procesamiento de video**: no hay generación de miniaturas, transcodificación ni cálculo de duración.
-- **Limpieza de registros `pending`**: una subida interrumpida deja un registro sin archivo que el catálogo no muestra y que no se elimina automáticamente.
-- **Subida de archivos muy grandes**: el límite es de 500 MB con un único POST prefirmado; no hay subida multiparte ni reanudación.
-- **Notas privadas, comentarios y búsqueda avanzada**.
-- **Frontend desplegado**: la interfaz se ejecuta en local; no está publicada en S3, CloudFront ni Amplify.
-- **HTTPS directo al backend, dominio propio y balanceador**: el acceso público pasa por API Gateway.
-- **Permisos mínimos**: se usa `LabRole` por las restricciones del entorno académico; en producción se crearía un rol con permisos mínimos.
-- **Despliegue automatizado**: no hay CI/CD, infraestructura como código ni observabilidad más allá de los logs del contenedor.
-- **Pruebas automatizadas** del frontend y del backend.
+## Autores
 
-## Seguridad y limitaciones conocidas
-
-- La autorización real ocurre en el servidor (grupos de Cognito); las comprobaciones de rutas en el frontend solo mejoran la experiencia.
-- El bucket es privado y no tiene acceso público. Los archivos solo se leen o escriben con URLs prefirmadas y de corta duración.
-- No almacenar credenciales, tokens, llaves SSH ni contraseñas en Git. No usar variables `VITE_` para secretos.
-- En AWS Learner Lab, las credenciales y los recursos pueden reiniciarse al terminar la sesión. Tras reiniciar el laboratorio, comprobar que el contenedor sigue activo y que mantiene sus variables de entorno.
-- La política de recursos de API Gateway restringe el acceso por IP durante el desarrollo. Si cambia la red del equipo, actualizarla y volver a desplegar el stage `dev`.
-
-## Documentación adicional
-
-- [Modelo de datos](docs/modelo-datos.md)
-- [API](docs/api.md)
-- [Despliegue y pruebas](docs/despliegue.md)
-- [Pendientes](docs/pendientes.md)
-
-Los documentos de `docs/` conservan el estado del 9 de noviembre de 2026 (entrega intermedia) y deben actualizarse con los cambios descritos arriba.
+Fabian Gaxiola
+Jose Davila

@@ -21,7 +21,10 @@ app = FastAPI(title="EduStream API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "https://wnzgo4a0wi.execute-api.us-east-1.amazonaws.com"
+    ],
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
