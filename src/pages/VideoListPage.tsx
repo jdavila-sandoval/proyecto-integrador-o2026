@@ -4,6 +4,8 @@ import { PortalLayout, usePortalRole } from "../components/PortalLayout";
 import { VideoRow } from "../components/ui/VideoRow";
 import { useSubjects } from "../hooks/useSubjects";
 import { useVideos } from "../hooks/useVideos";
+import { videoService } from "../services/videoService";
+import type { VideoItem } from "../types";
 
 const ALL_SUBJECTS = "Todas las materias";
 
@@ -13,6 +15,8 @@ export function VideoListPage() {
   const { subjects, error: subjectsError } = useSubjects();
   const [search, setSearch] = useState("");
   const [subject, setSubject] = useState(ALL_SUBJECTS);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const navigate = useNavigate();
 
   const filtered = useMemo(() => {
@@ -26,6 +30,28 @@ export function VideoListPage() {
         (subject === ALL_SUBJECTS || video.subject === subject)
     );
   }, [videos, search, subject]);
+
+  async function handleDelete(video: VideoItem) {
+    if (deletingId) return;
+
+    if (!window.confirm(`¿Eliminar "${video.title}"? No se puede deshacer.`)) {
+      return;
+    }
+
+    setDeletingId(video.id);
+    setDeleteError(null);
+
+    try {
+      await videoService.remove(video.id);
+      await reload();
+    } catch (e) {
+      setDeleteError(
+        e instanceof Error ? e.message : "No fue posible eliminar el recurso."
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   return (
     <PortalLayout role={ role } onRoleChange={ setRole }>
@@ -74,6 +100,12 @@ export function VideoListPage() {
           </p>
         ) }
 
+        { deleteError && (
+          <p role="alert" className="field-error">
+            { deleteError }
+          </p>
+        ) }
+
         <section className="video-table">
           <div className="table-head">
             <span>Material audiovisual</span>
@@ -104,6 +136,9 @@ export function VideoListPage() {
                 key={video.id}
                 video={video}
                 onPreview={(item) => navigate(`/videos/${item.id}`)}
+                onDelete={
+                  role === "Docente" && video.isOwner ? handleDelete : undefined
+                }
               />
             )) }
 

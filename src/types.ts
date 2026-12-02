@@ -37,6 +37,7 @@ export interface VideoItem {
   progress?: number;
   currentTime?: string;
   status?: VideoStatus;
+  isOwner?: boolean;
 }
 
 export interface Subject {

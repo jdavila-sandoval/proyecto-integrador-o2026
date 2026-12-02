@@ -29,4 +29,10 @@ export const videoService = {
 
   playback: (id: string) =>
     apiRequest<PlaybackInfo>(`/videos/${encodeURIComponent(id)}/playback`),
+
+  remove: (id: string) =>
+    apiRequest<{ id: string; deleted: boolean }>(
+      `/videos/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
 };
