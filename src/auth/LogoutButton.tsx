@@ -3,7 +3,7 @@ import { useAuth } from "react-oidc-context";
 
 import { cognitoAuthConfig } from "./cognito";
 
-export function LogoutButton() {
+export function LogoutButton({ className }: { className?: string }) {
   const auth = useAuth();
 
   const [pending, setPending] = useState(false);
@@ -45,10 +45,11 @@ export function LogoutButton() {
     <>
       <button
         type="button"
+        className={className}
         disabled={ pending }
         onClick={() => void logout()}
       >
-        { pending ? "Cerrando sesión..." : "Cerrar sesión." }
+        { pending ? "Cerrando sesión..." : "Cerrar sesión" }
       </button>
       
       { error && <p role="alert">{ error }</p> }

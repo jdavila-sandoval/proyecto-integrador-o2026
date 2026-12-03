@@ -18,10 +18,10 @@ export function Navbar() {
         <div className="nav-actions">
           {auth.isLoading ? null : auth.isAuthenticated ? (
             <>
+              <LogoutButton className="button button-secondary button-small" />
               <Link className="button button-primary button-small" to="/dashboard">
                 Ir al portal <span aria-hidden="true">→</span>
               </Link>
-              <LogoutButton />
             </>
           ) : (
             <>
