@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { AuthProvider } from "react-oidc-context";
+import { AuthErrorBridge } from "./auth/AuthErrorBridge";
 import { CurrentUserProvider } from "./auth/CurrentUserContext";
 import { cognitoAuthConfig } from "./auth/cognito";
 
@@ -13,6 +14,7 @@ createRoot(document.getElementById("root")!).render(
     <BrowserRouter>
       <AuthProvider {...cognitoAuthConfig}>
         <CurrentUserProvider>
+          <AuthErrorBridge />
           <App />
         </CurrentUserProvider>
       </AuthProvider>

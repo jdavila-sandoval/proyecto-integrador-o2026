@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
 
 import { Logo } from "../components/Logo";
+import { SESSION_EXPIRED_KEY } from "../auth/sessionFlags";
 
 export function LoginPage() {
   const auth = useAuth();
@@ -10,6 +11,13 @@ export function LoginPage() {
 
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [expired] = useState(
+    () => sessionStorage.getItem(SESSION_EXPIRED_KEY) === "1"
+  );
+
+  useEffect(() => {
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+  }, []);
 
   const requestedPath: unknown = location.state?.returnTo;
 
@@ -59,6 +67,12 @@ export function LoginPage() {
             <p>Accede a EduStream con tu cuenta.</p>
           </div>
 
+          {expired && (
+            <p role="alert">
+              Tu sesión expiró o ya no es válida. Inicia sesión de nuevo.
+            </p>
+          )}
+
           {( error || auth.error ) && (
             <p role="alert">
               { error ?? auth.error?.message }
@@ -84,4 +98,3 @@ export function LoginPage() {
     </div>
   )
 }
-

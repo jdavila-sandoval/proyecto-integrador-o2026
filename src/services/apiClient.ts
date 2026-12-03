@@ -2,7 +2,7 @@ import { getIdToken } from "../auth/token";
 
 const API_URL = (import.meta.env.VITE_API_URL ?? "")
   .trim()
-  .replace(/\/+$/, "")
+  .replace(/\/+$/, "");
 
 export class ApiError extends Error {
   readonly status: number;
@@ -18,6 +18,14 @@ export class ApiError extends Error {
     this.status = status;
     this.details = details;
   }
+}
+
+type AuthErrorHandler = (status: 401 | 403, error: ApiError) => void;
+
+let authErrorHandler: AuthErrorHandler | null = null;
+
+export function setAuthErrorHandler(handler: AuthErrorHandler | null): void {
+  authErrorHandler = handler;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,13 +58,13 @@ function getErrorMessage(body: unknown, status: number): string {
                   typeof part === "number"
               )
               .filter(
-                (part, index) => 
+                (part, index) =>
                   index !== 0 ||
                   !["body", "query", "path", "header"].includes(String(part))
               )
               .join(".")
             : "";
-          
+
           return field ? `${field}: ${issue.msg}` : issue.msg;
         })
         .filter(Boolean);
@@ -69,23 +77,27 @@ function getErrorMessage(body: unknown, status: number): string {
     if (typeof body.message === "string" && body.message.trim()) {
       return body.message;
     }
+
+    if (typeof body.error === "string" && body.error.trim()) {
+      return body.error;
+    }
   }
 
   switch (status) {
     case 401:
-      return "La solicitud no está autenticada o la sesion ya no es válida.";
+      return "La sesión expiró o ya no es válida. Inicia sesión de nuevo.";
     case 403:
-      return "La API rechazó el acceso a este recurso.";
+      return "No tienes permiso para realizar esta acción.";
     case 404:
       return "No se encontró el recurso solicitado.";
     case 422:
       return "Revisa los datos enviados: hay campos inválidos o faltantes.";
     case 429:
-      return "Se realizaron demasiadas solicitudes. Intente más tarde.";
+      return "Se realizaron demasiadas solicitudes. Intenta más tarde.";
     case 503:
       return "El servicio no está disponible temporalmente.";
-      default:
-        return `La API no pudo completar la operación (HTTP ${status})`;
+    default:
+      return `La API no pudo completar la operación (HTTP ${status}).`;
   }
 }
 
@@ -94,11 +106,11 @@ export async function apiRequest<T>(
   options: RequestInit = {},
 ): Promise<T> {
   if (!API_URL) {
-    throw new ApiError("Falta configura VITE_APU_URL en las variables de entorno.", 0);
+    throw new ApiError("Falta configurar VITE_API_URL en las variables de entorno.", 0);
   }
 
   if (!path.startsWith("/") || path.startsWith("//")) {
-    throw new ApiError("La ruta API debe comenzar con una sola barra (/).", 0);
+    throw new ApiError("La ruta de la API debe comenzar con una sola barra (/).", 0);
   }
 
   const headers = new Headers(options.headers);
@@ -115,7 +127,6 @@ export async function apiRequest<T>(
   }
 
   const token = getIdToken();
-  console.debug("[api]", path, "token:", Boolean(token));
 
   if (token && !headers.has("Authorization")) {
     headers.set("Authorization", `Bearer ${token}`);
@@ -136,7 +147,7 @@ export async function apiRequest<T>(
       throw error;
     }
 
-    throw new ApiError("No se pudo completar la comunicación con la API. Revisa la conexión, la URL y la configuración de CORS", 0);
+    throw new ApiError("No se pudo completar la comunicación con la API. Revisa la conexión, la URL y la configuración de CORS.", 0);
   }
 
   let body: unknown = null;
@@ -152,13 +163,23 @@ export async function apiRequest<T>(
   }
 
   if (!response.ok) {
-    throw new ApiError(getErrorMessage(body, response.status), response.status, body);
+    const error = new ApiError(
+      getErrorMessage(body, response.status),
+      response.status,
+      body
+    );
+
+    if (response.status === 401 || response.status === 403) {
+      authErrorHandler?.(response.status, error);
+    }
+
+    throw error;
   }
 
   if (!rawBody.trim()) {
     return undefined as T;
   }
-  
+
   if (!validJson) {
     throw new ApiError("La API devolvió una respuesta que no es un JSON válido.", response.status);
   }
