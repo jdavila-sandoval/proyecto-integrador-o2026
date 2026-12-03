@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "react-oidc-context";
 
 import { Logo } from "./Logo";
+import { ConnectionStatus } from "./ConnectionStatus";
 import { LogoutButton } from "../auth/LogoutButton";
 import { useCurrentRole } from "../auth/CurrentUserContext";
 
@@ -27,6 +28,7 @@ export function PortalNavbar() {
             aria-label="Buscar en el portal"
           />
         </div>
+        <ConnectionStatus />
         <span className="role-badge">{role ?? "Sin rol"}</span>
         <div className="profile-wrap">
           <button
