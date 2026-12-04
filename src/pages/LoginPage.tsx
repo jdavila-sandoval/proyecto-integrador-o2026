@@ -42,6 +42,7 @@ export function LoginPage() {
           ? reason.message
           : "No se pudo iniciar el acceso a Cognito."
       );
+      setStarting(false);
     }
   };
 
