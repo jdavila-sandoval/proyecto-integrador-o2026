@@ -1,6 +1,6 @@
 # EduStream
 
-Plataforma académica para publicar y consultar material audiovisual organizado por materia. Los docentes suben y eliminan sus videos y los alumnos los consultan y reproducen, con autenticación real y almacenamiento en AWS.
+Plataforma académica para publicar y consultar material audiovisual organizado por materia. Los docentes suben y eliminan sus videos y los alumnos los consultan y reproducen, con autenticación real, almacenamiento en AWS y avisos en tiempo real.
 
 ## Integrantes
 
@@ -9,7 +9,7 @@ Plataforma académica para publicar y consultar material audiovisual organizado 
 
 ## Código y ramas
 
-La versión actual (backend serverless y sitio desplegado en ECS) está en la rama **`feat/cloud-web-app`**:
+La versión actual (backend serverless, sitio desplegado en ECS y WebSocket) está en la rama **`feat/cloud-web-app`**:
 
 ```bash
 git clone https://github.com/jdavila-sandoval/proyecto-integrador-o2026.git
@@ -19,7 +19,7 @@ git checkout feat/cloud-web-app
 
 La rama `feat/conectar-front-back` conserva, solo como referencia histórica, la versión anterior con el backend FastAPI en Docker sobre EC2.
 
-Actualización de este documento: 2 de diciembre de 2026.
+Actualización de este documento: 4 de diciembre de 2026.
 
 ## Estado actual
 
@@ -29,12 +29,13 @@ Actualización de este documento: 2 de diciembre de 2026.
 | Autenticación con Cognito (Hosted UI, OIDC) | Funcional |
 | Autorización por grupo (`docentes`, `alumnos`) | En el authorizer de API Gateway, en cada Lambda y en las rutas del frontend |
 | API REST (stage `dev`) con authorizer de Cognito | Funcional, con integración Lambda proxy |
-| 5 funciones Lambda (Python) | Funcional; código en [`lambdas/`](lambdas/) |
+| 5 funciones Lambda de la API REST (Python) | Funcional; código en [`lambdas/`](lambdas/) |
 | DynamoDB: `EduStream_Videos` y `EduStream_Subjects` | Funcional |
 | Bucket S3 privado `edustream-videos-storage` (`us-east-1`) | Funcional, con CORS |
 | Subida de video (URL POST prefirmada, directo desde el navegador) | Funcional |
 | Reproducción (URL GET prefirmada de corta duración) | Funcional |
-| Eliminación de videos propios | Implementada (Lambda y botón en el catálogo) |
+| Eliminación de videos propios | Funcional (Lambda y botón en el catálogo) |
+| Tiempo real: WebSocket API, 3 funciones Lambda y DynamoDB Streams | Funcional; avisos a alumnos y actualización del catálogo |
 
 ### Qué puede hacer cada rol
 
@@ -45,6 +46,7 @@ Actualización de este documento: 2 de diciembre de 2026.
 | Ver detalle y reproducir | Sí | Sí |
 | Publicar video (metadatos + archivo) | No | Sí |
 | Eliminar un video | No | Solo los que creó |
+| Recibir aviso cuando se publica un video | Sí | No |
 
 ### Endpoints de la API
 
@@ -59,10 +61,13 @@ Actualización de este documento: 2 de diciembre de 2026.
 | `POST /videos/{video_id}/complete` | `edustream-videos-write` | Docente autor | Verifica el objeto en S3 y marca el video como `ready` |
 | `DELETE /videos/{video_id}` | `edustream-videos-write` | Docente autor | Elimina el registro y el archivo de S3 |
 
+Los errores de la API tienen la forma `{ "detail": "mensaje" }`. El frontend los maneja en un solo lugar (`src/services/apiClient.ts`): un 401 cierra la sesión local y lleva al inicio de sesión con un aviso, y un 403 muestra un mensaje claro sin perder el estado de la vista.
+
 ### Modelo de datos
 
 - **`EduStream_Videos`** (clave `video_id`): título, `subject_id`, nombre y código de la materia, unidad, descripción, `visibility`, `owner_sub`, `status` (`pending` o `ready`), `object_key`, `content_type`, `size_bytes` y fechas de creación y actualización.
 - **`EduStream_Subjects`** (clave `subject_id`): `name` y `code` de cada materia.
+- **`EduStream_Connections`** (clave `connection_id`): `user_sub`, `groups`, `connected_at` y `expires_at` (TTL). Guarda las conexiones WebSocket abiertas.
 - **S3**: los archivos se guardan en `videos/{video_id}/original.mp4` (o `.webm`).
 
 ## Arquitectura
@@ -84,6 +89,12 @@ flowchart LR
         R --> L
     end
 
+    subgraph TIEMPO[Tiempo real]
+        WS[WebSocket API edustream-ws<br/>authorizer Lambda]
+        WL[3 funciones Lambda]
+        WS --> WL
+    end
+
     C[Cognito]
     D[(DynamoDB)]
     S[(S3 privado)]
@@ -91,18 +102,49 @@ flowchart LR
     U -->|HTTPS| H
     U -->|login| C
     U -->|HTTPS + ID token| R
+    U -->|wss + ID token| WS
     U -->|URL firmada| S
     L --> D
     L --> S
+    D -->|DynamoDB Streams| WL
+    WL -->|avisos| WS
 ```
 
-El sitio y la API de datos son dos APIs distintas de API Gateway. La HTTP API solo da HTTPS al contenedor del sitio; las Lambdas atienden la REST API. Los archivos de video no pasan por la API: el navegador los sube y los descarga directamente de S3 con URLs prefirmadas.
+El sitio y las dos APIs de datos son APIs distintas de API Gateway. La HTTP API solo da HTTPS al contenedor del sitio; las Lambdas atienden la REST API; la WebSocket API mantiene las conexiones de tiempo real. Los archivos de video no pasan por ninguna API: el navegador los sube y los descarga directamente de S3 con URLs prefirmadas.
 
 Más detalle:
 
 - [Arquitectura actual](lambdas/ARQUITECTURA.md): componentes, rutas, seguridad y dónde se configura CORS.
 - [Flujos](lambdas/FLUJOS.md): login, catálogo, subida, reproducción y eliminación.
 - [Funciones Lambda](lambdas/README.md): rutas, variables de entorno y permisos.
+- [Tiempo real](lambdas/WEBSOCKET.md): WebSocket API, funciones, puesta en marcha y limitaciones.
+
+## Tiempo real con WebSocket
+
+Cuando un docente publica un video, los alumnos conectados reciben un aviso sin recargar la página, y al eliminar un video todos los catálogos abiertos se actualizan. El aviso nace del cambio en DynamoDB (DynamoDB Streams), así que las funciones de la API REST no cambian.
+
+### Eventos
+
+| Evento | Dirección | Contenido (`data`) | Quién lo recibe |
+|---|---|---|---|
+| `video.published` | Servidor a cliente | `id`, `title`, `subject`, `unit`, `uploadedAt` | Alumnos conectados, salvo el autor |
+| `video.deleted` | Servidor a cliente | `id` | Todas las conexiones |
+| `connection.restored` | Interno del cliente | Sin datos | Las vistas que deben volver a pedir datos tras reconectar |
+| `ping` (`{"action":"ping"}`) | Cliente a servidor | Ninguno | Mantiene viva la conexión |
+
+Todo mensaje del servidor tiene la forma `{ "type": "...", "sentAt": "...", "data": { ... } }`. Ejemplo:
+
+```json
+{"type": "video.published", "sentAt": "2026-12-04T08:23:57.398Z", "data": {"id": "87de222e-...", "title": "Prueba de WS", "subject": "Tecnologías de Desarrollo en el Cliente", "unit": "Unidad 5", "uploadedAt": "2026-12-04T07:47:02.309Z"}}
+```
+
+### Comportamiento del cliente
+
+- Una sola conexión compartida (`src/services/realtimeService.ts`): se abre al iniciar sesión y se cierra al cerrar sesión. El ID token viaja en el query string, porque el navegador no permite cabeceras en un WebSocket.
+- Indicador visible en la barra del portal: conectado, conectando, reconectando o desconectado.
+- Reconexión automática con espera creciente, de 1 s hasta un máximo de 30 s. Tras reconectar, el catálogo vuelve a pedirse a la API.
+- Los listeners se limpian al salir de cada vista, y los avisos se anuncian en una región `aria-live`.
+- La URL de la conexión se lee de `VITE_WS_URL`. Si no está definida, el cliente no intenta conectar y el indicador muestra "Desconectado".
 
 ## Cómo ejecutar y desplegar
 
@@ -123,19 +165,20 @@ VITE_COGNITO_REDIRECT_URI=
 VITE_COGNITO_LOGOUT_URI=
 VITE_COGNITO_DOMAIN=
 VITE_API_URL=
+VITE_WS_URL=
 ```
 
-`VITE_API_URL` debe apuntar al stage `dev` de la REST API. La URI de redirección y la de cierre de sesión deben estar registradas en el cliente de aplicación de Cognito.
+`VITE_API_URL` debe apuntar al stage `dev` de la REST API. `VITE_WS_URL` es la URL `wss://<api-id>.execute-api.us-east-1.amazonaws.com/dev` de la WebSocket API. La URI de redirección y la de cierre de sesión deben estar registradas en el cliente de aplicación de Cognito.
 
 Las Lambdas y el bucket solo permiten por CORS el origen del sitio desplegado. Para probar desde `localhost:5173` contra la API real hay que cambiar temporalmente `ORIGIN` en las funciones y el CORS del bucket.
 
 ### Desplegar el frontend
 
-El JavaScript compilado, con la URL de la API y los datos de Cognito, va dentro de la imagen del contenedor. Para publicar un cambio hay que reconstruir la imagen, subirla a ECR y redesplegar el servicio de ECS. Los pasos completos están en [lambdas/RECONSTRUIR-IMAGEN-ECS.md](lambdas/RECONSTRUIR-IMAGEN-ECS.md).
+El JavaScript compilado, con las URLs de las APIs y los datos de Cognito, va dentro de la imagen del contenedor. Para publicar un cambio hay que reconstruir la imagen, subirla a ECR y redesplegar el servicio de ECS. Los pasos completos están en [lambdas/RECONSTRUIR-IMAGEN-ECS.md](lambdas/RECONSTRUIR-IMAGEN-ECS.md).
 
 ### Desplegar las Lambdas
 
-Cada función está en su carpeta de [`lambdas/`](lambdas/). Se actualiza con `aws lambda update-function-code`, como indica el [README de las funciones](lambdas/README.md). Cambiar el código de una Lambda no requiere redesplegar API Gateway.
+Cada función está en su carpeta de [`lambdas/`](lambdas/). Se actualiza con `aws lambda update-function-code`, como indica el [README de las funciones](lambdas/README.md). Los recursos del WebSocket (tabla, stream, API y triggers) se crean a mano según [lambdas/WEBSOCKET.md](lambdas/WEBSOCKET.md). Cambiar el código de una Lambda no requiere redesplegar API Gateway.
 
 ### Prueba rápida con `curl`
 
@@ -150,11 +193,21 @@ curl -i -X DELETE "$API/videos/<video_id>" -H "Authorization: Bearer $TOKEN"
 
 El `DELETE` devuelve 200 si eres el autor, 403 si el video es de otro docente o si eres alumno, 404 si no existe y 401 sin token.
 
+### Prueba rápida del WebSocket
+
+```bash
+npx wscat -c "wss://<api-id>.execute-api.us-east-1.amazonaws.com/dev?token=<id_token de un alumno>"
+```
+
+Con la conexión abierta, publica un video como docente. El alumno debe recibir un `video.published`. Sin token o con uno inválido, la conexión se rechaza.
+
 ## Fuera de alcance por el momento
 
 Estos puntos no están implementados y no deben presentarse como funcionalidad completa:
 
 - **Control de acceso por `visibility`**: el campo se guarda y se muestra, pero no restringe nada. Un video "Privado para el grupo" lo puede ver cualquier usuario autenticado.
+- **Grupos e inscripciones**: no existen grupos de alumnos asignados a un docente; los avisos llegan a todos los alumnos conectados.
+- **Avisos persistentes**: un alumno desconectado no recibe lo ocurrido mientras tanto; al reconectar solo ve el catálogo actualizado.
 - **Duración y vistas reales**: `duration` (`00:00`) y `views` (`0`) son valores de compatibilidad, no métricas.
 - **Edición** de los metadatos de un video.
 - **Miniaturas y procesamiento de video**: no hay generación de miniaturas, transcodificación ni cálculo de duración.
@@ -170,15 +223,17 @@ Estos puntos no están implementados y no deben presentarse como funcionalidad c
 ## Seguridad y limitaciones conocidas
 
 - La autorización ocurre en el servidor: el authorizer de Cognito valida el token y cada Lambda vuelve a comprobar el grupo y, para completar o eliminar un video, que el usuario sea el autor (`owner_sub`). Las comprobaciones del frontend solo mejoran la experiencia.
+- El WebSocket se autoriza al conectar: una Lambda valida la firma, el emisor, la audiencia, el tipo y el vencimiento del ID token de Cognito. El token viaja en el query string de la URL; si se activan logs de acceso del stage, no debe registrarse la cadena de consulta.
 - El bucket es privado y sin acceso público. Los archivos solo se leen o escriben con URLs prefirmadas de corta duración.
 - No almacenar credenciales, tokens, llaves SSH ni contraseñas en Git. No usar variables `VITE_` para secretos.
 - El origen del sitio está fijo en tres lugares: la constante `ORIGIN` de cada Lambda, los métodos `OPTIONS` de la API y el CORS del bucket. Si cambia el dominio hay que actualizar los tres y el registro del cliente de Cognito.
-- En AWS Learner Lab, las credenciales y los recursos pueden reiniciarse al terminar la sesión. Tras reiniciar el laboratorio, comprobar que la tarea de ECS sigue activa.
+- En AWS Learner Lab, las credenciales y los recursos pueden reiniciarse al terminar la sesión. Tras reiniciar el laboratorio, comprobar que la tarea de ECS sigue activa y que el trigger de DynamoDB Streams de `edustream-ws-notify` sigue habilitado.
 
 ## Documentación adicional
 
 - [Arquitectura actual](lambdas/ARQUITECTURA.md)
 - [Flujos](lambdas/FLUJOS.md)
+- [Tiempo real (WebSocket)](lambdas/WEBSOCKET.md)
 - [Reconstruir la imagen del frontend en ECS](lambdas/RECONSTRUIR-IMAGEN-ECS.md)
 - [Funciones Lambda](lambdas/README.md)
 - [Modelo de datos](docs/modelo-datos.md)

@@ -35,7 +35,7 @@ Todas usan Python 3.12 y el handler `lambda_function.lambda_handler`. No necesit
 | `edustream-ws-authorizer` | `CLIENT_ID` | ID del app client de Cognito (el mismo de `VITE_COGNITO_CLIENT_ID`) |
 | `edustream-ws-connection` | `CONNECTIONS_TABLE` | `EduStream_Connections` |
 | `edustream-ws-notify` | `CONNECTIONS_TABLE` | `EduStream_Connections` |
-| `edustream-ws-notify` | `WS_ENDPOINT` | `https://<api-id>.execute-api.us-east-1.amazonaws.com/dev` (con `https`, no `wss`) |
+| `edustream-ws-notify` | `WS_ENDPOINT` | `https://<api-id>.execute-api.us-east-1.amazonaws.com/dev`, con `https` (no `wss`) y sin `/@connections` al final |
 
 Si `WS_ENDPOINT` no está definido, `edustream-ws-notify` no envía nada y no falla.
 
@@ -45,12 +45,13 @@ Si `WS_ENDPOINT` no está definido, `edustream-ws-notify` no envía nada y no fa
 2. **Streams**: en `EduStream_Videos`, activa DynamoDB Streams con el tipo de vista *Nuevas y antiguas imágenes*.
 3. **Lambdas**: crea las tres funciones (Python 3.12, rol `LabRole`), sube el código de cada carpeta y define las variables de la tabla anterior. Falta `WS_ENDPOINT`, que se define en el paso 5.
 4. **WebSocket API**: en API Gateway crea una API WebSocket llamada `edustream-ws` con la expresión de selección de ruta `request.body.action`.
-   - Ruta `$connect`: integración Lambda con `edustream-ws-connection` y autorización con un authorizer de tipo REQUEST que apunte a `edustream-ws-authorizer`. La fuente de identidad es `route.request.querystring.token`, y la caché debe quedar desactivada.
+   - Authorizer: en *Authorizers* crea `edustream-ws-authorizer` de tipo Lambda (REQUEST) que apunte a la función del mismo nombre, con fuente de identidad de tipo *Query string* y clave `token` (`route.request.querystring.token`). En las APIs WebSocket no existe la opción de caché del authorizer, así que no hay nada que desactivar.
+   - Ruta `$connect`: integración Lambda con `edustream-ws-connection`. En *Route request settings*, elige el authorizer anterior en *Authorization*.
    - Rutas `$disconnect` y `$default`: integración Lambda con `edustream-ws-connection`.
    - Crea el stage `dev` con despliegue automático. La URL del cliente será `wss://<api-id>.execute-api.us-east-1.amazonaws.com/dev`.
-5. **Endpoint**: define `WS_ENDPOINT` en `edustream-ws-notify` con la URL `https://...` del mismo stage.
-6. **Disparador**: en `edustream-ws-notify` añade como trigger el stream de `EduStream_Videos`, con posición inicial *Latest* y tamaño de lote 10.
-7. **Permisos de `LabRole`**: debe poder usar `execute-api:ManageConnections` sobre la API y leer el stream de DynamoDB. Compruébalo si `edustream-ws-notify` registra `AccessDenied`.
+5. **Endpoint**: define `WS_ENDPOINT` en `edustream-ws-notify` con la URL `https://...` del mismo stage, sin `/@connections`.
+6. **Disparador**: en `edustream-ws-notify` añade como trigger el stream de `EduStream_Videos`, con posición inicial *Latest*, tamaño de lote 10 y la casilla *Activate trigger* marcada. Comprueba que su estado sea *Enabled*.
+7. **Permisos de `LabRole`**: debe poder usar `execute-api:ManageConnections` sobre la API y leer el stream de DynamoDB. Comprueba esto si `edustream-ws-notify` registra `AccessDenied`.
 8. **Frontend**: reconstruye la imagen con `--build-arg VITE_WS_URL=wss://<api-id>.execute-api.us-east-1.amazonaws.com/dev`, además de los argumentos habituales.
 
 ## Eventos
@@ -78,7 +79,20 @@ Todo mensaje del servidor tiene la forma `{ "type": "...", "sentAt": "...", "dat
 npx wscat -c "wss://<api-id>.execute-api.us-east-1.amazonaws.com/dev?token=<ID_TOKEN>"
 ```
 
-Con la conexión abierta, publica un video como docente. El alumno debe recibir un `video.published`. Sin token, o con un token inválido, la conexión se rechaza con 403.
+Usa el token de un **alumno**: el servidor no envía `video.published` al autor ni a los docentes. Con la conexión abierta, publica un video como docente desde otra sesión. Sin token, o con un token inválido, la conexión se rechaza con 403.
+
+## Si no llega nada
+
+| Síntoma | Causa probable | Qué revisar |
+|---|---|---|
+| `wscat` conecta pero no llega ningún aviso y `edustream-ws-notify` no se invoca | El trigger de DynamoDB Streams falta o está deshabilitado | En la función, *Configuración* y *Disparadores*: el estado debe ser *Enabled*. Por CLI: `aws lambda list-event-source-mappings --function-name edustream-ws-notify` |
+| La función se invoca y registra "Notificaciones enviadas: 0" | No hay alumnos conectados, o el token es del autor o de un docente | En `EduStream_Connections`, el campo `groups` de la conexión debe contener `alumnos` |
+| "WS_ENDPOINT no está configurado" | Falta la variable o tiene otro nombre | Define `WS_ENDPOINT` con la URL `https://...` sin `/@connections` |
+| `AccessDenied` o `ForbiddenException` | Falta `execute-api:ManageConnections` | Permisos del rol de la función |
+| 403 al conectar con un token válido | El authorizer no está asignado a `$connect`, o la Lambda no tiene permiso de invocación | *Route request settings* de `$connect` y el log de `edustream-ws-authorizer` |
+| El indicador de la web siempre dice "Desconectado" | La imagen se construyó sin `VITE_WS_URL` | Reconstruye la imagen con `--build-arg VITE_WS_URL=...` |
+
+Si el trigger estuvo deshabilitado, al activarlo procesa los cambios acumulados del stream (se conservan hasta 24 horas), así que pueden llegar de golpe avisos antiguos, incluidos videos que ya se eliminaron.
 
 ## Limitaciones conocidas
 
