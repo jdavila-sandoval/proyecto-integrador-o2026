@@ -6,10 +6,8 @@ import { VideoForm } from "../components/ui/VideoForm";
 import { uploadToStorage } from "../services/uploadService";
 import { videoService } from "../services/videoService";
 import type { VideoFieldErrors, VideoFormData } from "../types";
+import { formatFileSize, validateVideoFile } from "../utils/fileValidation";
 import { validateVideoForm } from "../utils/videoValidation";
-
-const ACCEPTED_TYPES = ["video/mp4", "video/webm"];
-const MAX_BYTES = 500 * 1024 * 1024;
 
 const initialForm: VideoFormData = {
   title: "",
@@ -20,23 +18,6 @@ const initialForm: VideoFormData = {
 };
 
 type Phase = "idle" | "registering" | "uploading" | "finalizing";
-
-function formatSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-function validateFile(file: File | null): string | null {
-  if (!file) return "Selecciona un archivo de video.";
-  if (!ACCEPTED_TYPES.includes(file.type)) {
-    return "Formato no admitido. Usa .mp4 o .webm.";
-  }
-  if (file.size > MAX_BYTES) return "El archivo supera el máximo de 500 MB.";
-  if (file.size === 0) return "El archivo está vacío.";
-  return null;
-}
 
 export function UploadVideoPage() {
   const [form, setForm] = useState(initialForm);
@@ -57,7 +38,7 @@ export function UploadVideoPage() {
 
   const chooseFile = (candidate: File | null) => {
     setFile(candidate);
-    setFileError(candidate ? validateFile(candidate) : null);
+    setFileError(candidate ? validateVideoFile(candidate) : null);
     setProgress(0);
   };
 
@@ -70,7 +51,7 @@ export function UploadVideoPage() {
     event.preventDefault();
 
     const nextErrors = validateVideoForm(form);
-    const nextFileError = validateFile(file);
+    const nextFileError = validateVideoFile(file);
     setErrors(nextErrors);
     setFileError(nextFileError);
 
@@ -170,7 +151,7 @@ export function UploadVideoPage() {
                   <div>
                     <span>Archivo seleccionado: {file.name}</span>
                     <small>
-                      {formatSize(file.size)}
+                      {formatFileSize(file.size)}
                       {phase === "uploading" ? ` · ${progress}%` : ""}
                     </small>
                   </div>
