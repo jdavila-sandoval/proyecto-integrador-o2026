@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { submitCognitoForm } from "./helpers";
 
 // Mensaje de Cognito cuando usuario o contraseña no son válidos.
 // Cubre la pantalla en inglés y en español.
@@ -34,5 +35,19 @@ test.describe("Inicio de sesión", () => {
       timeout: 15_000,
     });
     await expect(page).not.toHaveURL(/\/dashboard/);
+  });
+
+  test("tras iniciar sesión se vuelve a la ruta protegida solicitada", async ({ page }) => {
+    // Un visitante abre una ruta solo para docentes: el guard lo manda a /login
+    // y, al autenticarse, debe volver a esa misma ruta y no al dashboard.
+    await page.goto("/upload-video");
+    await expect(page).toHaveURL(/\/login/);
+
+    await page.getByRole("button", { name: "Continuar con Cognito" }).click();
+    await submitCognitoForm(page, "docente");
+
+    await page.waitForURL(/\/upload-video$/, { timeout: 45_000 });
+    await expect(page).toHaveURL(/\/upload-video$/);
+    await expect(page.getByRole("button", { name: /Publicar video/ })).toBeVisible();
   });
 });

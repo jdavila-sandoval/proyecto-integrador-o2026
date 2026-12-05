@@ -26,14 +26,10 @@ export function videoRow(page: Page, title: string): Locator {
   return page.locator(".video-row").filter({ hasText: title });
 }
 
-// La sesión OIDC vive en sessionStorage, que storageState no guarda,
-// así que cada prueba inicia sesión por la interfaz de Cognito.
+// Rellena el formulario de Cognito con las credenciales del rol.
 // Cognito puede pedir usuario y contraseña en la misma pantalla o en dos pasos.
-export async function loginAs(page: Page, role: Role) {
+export async function submitCognitoForm(page: Page, role: Role) {
   const { email, password } = credentials(role);
-
-  await page.goto("/login");
-  await page.getByRole("button", { name: "Continuar con Cognito" }).click();
 
   const usernameField = page.locator('input[name="username"]:visible');
   const passwordField = page.locator('input[name="password"]:visible');
@@ -49,6 +45,15 @@ export async function loginAs(page: Page, role: Role) {
 
   await passwordField.fill(password);
   await passwordField.press("Enter");
+}
+
+// La sesión OIDC vive en sessionStorage, que storageState no guarda,
+// así que cada prueba inicia sesión por la interfaz de Cognito.
+export async function loginAs(page: Page, role: Role) {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "Continuar con Cognito" }).click();
+
+  await submitCognitoForm(page, role);
 
   await page.waitForURL("**/dashboard", { timeout: 45_000 });
   await expect(page).toHaveURL(/\/dashboard/);
