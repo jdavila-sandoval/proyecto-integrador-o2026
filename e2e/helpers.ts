@@ -22,14 +22,25 @@ export function uniqueTitle(prefix = "E2E"): string {
 
 // La sesión OIDC vive en sessionStorage, que storageState no guarda,
 // así que cada prueba inicia sesión por la interfaz de Cognito.
+// Cognito puede pedir usuario y contraseña en la misma pantalla o en dos pasos.
 export async function loginAs(page: Page, role: Role) {
   const { email, password } = credentials(role);
 
   await page.goto("/login");
   await page.getByRole("button", { name: "Continuar con Cognito" }).click();
 
-  await page.locator('input[name="username"]:visible').fill(email);
+  const usernameField = page.locator('input[name="username"]:visible');
   const passwordField = page.locator('input[name="password"]:visible');
+
+  await usernameField.fill(email, { timeout: 20_000 });
+
+  try {
+    await passwordField.waitFor({ state: "visible", timeout: 3_000 });
+  } catch {
+    await usernameField.press("Enter");
+    await passwordField.waitFor({ state: "visible", timeout: 15_000 });
+  }
+
   await passwordField.fill(password);
   await passwordField.press("Enter");
 
