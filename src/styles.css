@@ -2890,7 +2890,7 @@ body {
   letter-spacing: -.8px;
 }
 .detail-content p {
-  color: #68757c;
+  color: #586165;
   font-size: 13px;
   line-height: 1.7;
 }
@@ -2899,7 +2899,7 @@ body {
   flex-wrap: wrap;
   gap: 15px;
   margin: 25px 0;
-  color: #68757c;
+  color: #586165;
   font-size: 10px;
 }
 .role-badge {
