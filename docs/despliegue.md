@@ -1,6 +1,6 @@
 # Despliegue y pruebas — EduStream
 
-Actualizado el 4 de diciembre de 2026.
+Actualizado el 5 de diciembre de 2026.
 
 ## Alcance
 
@@ -13,7 +13,7 @@ Los comandos usan Bash. En PowerShell, escríbelos en una línea o adapta los co
 - Node.js y npm.
 - Git, Docker y AWS CLI.
 - Credenciales vigentes de AWS Learner Lab, guardadas fuera del repositorio.
-- Usuarios de prueba de Cognito: un docente y un alumno.
+- Usuarios de prueba de Cognito: un docente y un alumno (ver el README).
 
 ## Frontend en local
 
@@ -35,7 +35,9 @@ Completa `.env` con los valores `VITE_*` descritos en el README. Las Lambdas y e
 | `npm run test:coverage` | Pruebas unitarias con informe de cobertura |
 | `npm run e2e` | Pruebas de extremo a extremo con Playwright |
 
-Estado reportado al 4 de diciembre de 2026: 111 pruebas unitarias pasan, con cobertura total de 96,85 %, y la integración continua está en verde. Hay 7 pruebas E2E; tras corregir un selector ambiguo, falta registrar una ejecución completa posterior. Las E2E usan cuentas reales de Cognito y el sitio desplegado.
+Estado al 5 de diciembre de 2026: 111 pruebas unitarias pasan, con cobertura total de 96,85 %, y la integración continua está en verde. Las 9 pruebas E2E pasan en una ejecución completa contra el sitio desplegado.
+
+Las E2E usan cuentas reales de Cognito, la REST API, el WebSocket y S3. Se configuran con `.env.e2e` (copia de `.env.e2e.example`) o con variables de entorno `E2E_BASE_URL`, `E2E_DOCENTE_EMAIL`, `E2E_DOCENTE_PASSWORD`, `E2E_ALUMNO_EMAIL` y `E2E_ALUMNO_PASSWORD`. Los pasos completos, los datos previos y los usuarios de prueba están en el README.
 
 ## Lighthouse
 
@@ -84,6 +86,7 @@ Cambiar el código de una Lambda no requiere redesplegar API Gateway; añadir ru
 | Sin avisos en tiempo real | Trigger de Streams deshabilitado o `VITE_WS_URL` vacía |
 | `409` al completar la subida | El archivo no llegó a S3; repetir la subida |
 | `ExpiredToken` en la CLI | Renovar credenciales del laboratorio |
+| `No tests found` al filtrar E2E en Windows | Usar `npx playwright test auth` o rutas con `/`, no con `\` |
 
 ## Evidencias
 

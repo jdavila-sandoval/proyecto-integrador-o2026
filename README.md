@@ -19,7 +19,7 @@ git checkout feat/cloud-web-app
 
 La rama `feat/conectar-front-back` conserva, solo como referencia histórica, la versión anterior con el backend FastAPI en Docker sobre EC2.
 
-Actualización de este documento: 4 de diciembre de 2026.
+Actualización de este documento: 5 de diciembre de 2026.
 
 ## Usuarios de prueba
 
@@ -46,7 +46,7 @@ Cuentas de Cognito creadas solo para evaluar el proyecto. Sirven para iniciar se
 | Eliminación de videos propios | Funcional (Lambda y botón en el catálogo) |
 | Tiempo real: WebSocket API, 3 funciones Lambda y DynamoDB Streams | Funcional; avisos a alumnos y actualización del catálogo |
 | Pruebas unitarias e integración continua | 111 pruebas, cobertura total de 96,85 % y CI en verde |
-| Pruebas E2E con Playwright | 7 de 7 pasan contra el sitio desplegado (4 de diciembre de 2026) |
+| Pruebas E2E con Playwright | 9 de 9 pasan contra el sitio desplegado (5 de diciembre de 2026) |
 
 ### Qué puede hacer cada rol
 
@@ -227,7 +227,14 @@ Hay 111 pruebas unitarias con Vitest y Testing Library, con cobertura total de 9
 
 ### Pruebas E2E con Playwright
 
-Las pruebas E2E corren en Chromium contra el **sitio ya desplegado**, no contra un servidor local. Usan los servicios reales: Cognito para el login, la REST API `edustream-api` (stage `dev`), el WebSocket y S3. Hay 7 pruebas, en `e2e/access.spec.ts`, `e2e/docente.spec.ts` y `e2e/realtime.spec.ts`, y las 7 pasan.
+Las pruebas E2E corren en Chromium contra el **sitio ya desplegado**, no contra un servidor local. Usan los servicios reales: Cognito para el login, la REST API `edustream-api` (stage `dev`), el WebSocket y S3. Hay 9 pruebas y las 9 pasan:
+
+| Archivo | Qué cubre |
+|---|---|
+| `e2e/access.spec.ts` | Visitante enviado al login; el alumno ve el catálogo sin acciones de docente y no abre la pantalla de subida |
+| `e2e/auth.spec.ts` | Credenciales inválidas muestran un error y no dan acceso; tras iniciar sesión se vuelve a la ruta protegida solicitada |
+| `e2e/docente.spec.ts` | Botón de nuevo recurso, errores por campo en el formulario vacío y flujo publicar, ver en el catálogo y eliminar |
+| `e2e/realtime.spec.ts` | Aviso en tiempo real al alumno cuando el docente publica |
 
 Antes de ejecutarlas:
 
@@ -260,9 +267,9 @@ npx playwright install chromium   # solo la primera vez
 npm run e2e
 ```
 
-La suite usa un solo worker y cada prueba inicia sesión por la pantalla de Cognito. Las pruebas que publican un video usan un título único y lo eliminan al terminar. El informe HTML queda en `playwright-report/`.
+Para ejecutar un solo archivo, usa un filtro sin barras invertidas, por ejemplo `npx playwright test auth`. La suite usa un solo worker y cada prueba inicia sesión por la pantalla de Cognito. Las pruebas que publican un video usan un título único y lo eliminan al terminar; la de credenciales inválidas usa un usuario inexistente para no bloquear cuentas reales. El informe HTML queda en `playwright-report/`.
 
-Aún no hay E2E para credenciales inválidas, retorno a la ruta original tras iniciar sesión ni edición de un video (la edición no está implementada).
+Aún no hay E2E de edición de un video, porque la edición no está implementada.
 
 ### Rendimiento y accesibilidad (Lighthouse)
 
@@ -318,4 +325,4 @@ Estos puntos no están implementados y no deben presentarse como funcionalidad c
 - [Despliegue y pruebas](docs/despliegue.md)
 - [Pendientes](docs/pendientes.md)
 
-Los documentos de `docs/` se actualizaron el 4 de diciembre de 2026 al estado serverless actual.
+Los documentos de `docs/` se actualizaron el 5 de diciembre de 2026 al estado serverless actual.
