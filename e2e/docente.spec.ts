@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { deleteVideoByTitle, loginAs, publishVideo, uniqueTitle } from "./helpers";
+import {
+  deleteVideoByTitle,
+  loginAs,
+  publishVideo,
+  uniqueTitle,
+  videoRow,
+} from "./helpers";
 
 test.describe("Docente", () => {
   test("ve el botón de nuevo recurso en el catálogo", async ({ page }) => {
@@ -30,7 +36,7 @@ test.describe("Docente", () => {
 
     await page.goto("/manage-videos");
     await page.getByPlaceholder("Buscar por título...").fill(title);
-    await expect(page.getByText(title)).toBeVisible();
+    await expect(videoRow(page, title)).toHaveCount(1);
 
     await deleteVideoByTitle(page, title);
   });

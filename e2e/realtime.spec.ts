@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { deleteVideoByTitle, loginAs, publishVideo, uniqueTitle } from "./helpers";
+import {
+  deleteVideoByTitle,
+  loginAs,
+  publishVideo,
+  uniqueTitle,
+  videoRow,
+} from "./helpers";
 
 test("el alumno ve publicar y borrar un video sin recargar la página", async ({ browser }) => {
   test.setTimeout(180_000);
@@ -21,11 +27,11 @@ test("el alumno ve publicar y borrar un video sin recargar la página", async ({
     await loginAs(docente, "docente");
     await publishVideo(docente, title);
 
-    await expect(alumno.getByText(title)).toBeVisible({ timeout: 30_000 });
+    await expect(videoRow(alumno, title)).toHaveCount(1, { timeout: 30_000 });
 
     await deleteVideoByTitle(docente, title);
 
-    await expect(alumno.getByText(title)).toHaveCount(0, { timeout: 30_000 });
+    await expect(videoRow(alumno, title)).toHaveCount(0, { timeout: 30_000 });
   } finally {
     await docenteContext.close();
     await alumnoContext.close();

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export type Role = "docente" | "alumno";
 
@@ -18,6 +18,12 @@ function credentials(role: Role) {
 
 export function uniqueTitle(prefix = "E2E"): string {
   return `${prefix} ${Date.now()}`;
+}
+
+// Fila del catálogo que contiene el título. El título también puede aparecer
+// en avisos o en otros textos, así que se acota a la fila para no ambiguar.
+export function videoRow(page: Page, title: string): Locator {
+  return page.locator(".video-row").filter({ hasText: title });
 }
 
 // La sesión OIDC vive en sessionStorage, que storageState no guarda,
@@ -74,5 +80,5 @@ export async function deleteVideoByTitle(page: Page, title: string) {
   page.once("dialog", (dialog) => void dialog.accept());
   await page.getByRole("button", { name: `Eliminar ${title}` }).click();
 
-  await expect(page.getByText(title)).toHaveCount(0);
+  await expect(videoRow(page, title)).toHaveCount(0);
 }
