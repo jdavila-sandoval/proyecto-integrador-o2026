@@ -21,6 +21,15 @@ La rama `feat/conectar-front-back` conserva, solo como referencia histórica, la
 
 Actualización de este documento: 4 de diciembre de 2026.
 
+## Usuarios de prueba
+
+Cuentas de Cognito creadas solo para evaluar el proyecto. Sirven para iniciar sesión en el sitio desplegado y para las pruebas E2E.
+
+| Rol | Grupo de Cognito | Correo | Contraseña |
+|---|---|---|---|
+| Docente | `docentes` | docente@email.com | `#Password123#` |
+| Alumno | `alumnos` | alumno@email.com | `#Password123#` |
+
 ## Estado actual
 
 | Componente | Estado |
@@ -36,6 +45,8 @@ Actualización de este documento: 4 de diciembre de 2026.
 | Reproducción (URL GET prefirmada de corta duración) | Funcional |
 | Eliminación de videos propios | Funcional (Lambda y botón en el catálogo) |
 | Tiempo real: WebSocket API, 3 funciones Lambda y DynamoDB Streams | Funcional; avisos a alumnos y actualización del catálogo |
+| Pruebas unitarias e integración continua | 111 pruebas, cobertura total de 96,85 % y CI en verde |
+| Pruebas E2E con Playwright | 7 de 7 pasan contra el sitio desplegado (4 de diciembre de 2026) |
 
 ### Qué puede hacer cada rol
 
@@ -61,7 +72,7 @@ Actualización de este documento: 4 de diciembre de 2026.
 | `POST /videos/{video_id}/complete` | `edustream-videos-write` | Docente autor | Verifica el objeto en S3 y marca el video como `ready` |
 | `DELETE /videos/{video_id}` | `edustream-videos-write` | Docente autor | Elimina el registro y el archivo de S3 |
 
-Los errores de la API tienen la forma `{ "detail": "mensaje" }`. El frontend los maneja en un solo lugar (`src/services/apiClient.ts`): un 401 cierra la sesión local y lleva al inicio de sesión con un aviso, y un 403 muestra un mensaje claro sin perder el estado de la vista.
+Los errores de la API tienen la forma `{ "detail": "mensaje" }`. El frontend los maneja en un solo lugar (`src/services/apiClient.ts`): un 401 cierra la sesión local y lleva al inicio de sesión con un aviso, y un 403 muestra un mensaje claro sin perder el estado de la vista. El contrato completo está en [docs/api.md](docs/api.md).
 
 ### Modelo de datos
 
@@ -201,6 +212,72 @@ npx wscat -c "wss://<api-id>.execute-api.us-east-1.amazonaws.com/dev?token=<id_t
 
 Con la conexión abierta, publica un video como docente. El alumno debe recibir un `video.published`. Sin token o con uno inválido, la conexión se rechaza.
 
+## Pruebas
+
+### Unitarias y calidad
+
+```bash
+npm run lint
+npm run build
+npm test
+npm run test:coverage
+```
+
+Hay 111 pruebas unitarias con Vitest y Testing Library, con cobertura total de 96,85 %. La integración continua ejecuta estas comprobaciones en cada push y está en verde.
+
+### Pruebas E2E con Playwright
+
+Las pruebas E2E corren en Chromium contra el **sitio ya desplegado**, no contra un servidor local. Usan los servicios reales: Cognito para el login, la REST API `edustream-api` (stage `dev`), el WebSocket y S3. Hay 7 pruebas, en `e2e/access.spec.ts`, `e2e/docente.spec.ts` y `e2e/realtime.spec.ts`, y las 7 pasan.
+
+Antes de ejecutarlas:
+
+- Los dos [usuarios de prueba](#usuarios-de-prueba) deben existir en Cognito, cada uno en su grupo.
+- `EduStream_Subjects` debe tener al menos una materia, porque la prueba de publicación elige la primera del selector.
+- El sitio debe estar desplegado y accesible.
+
+Configuración:
+
+```bash
+cp .env.e2e.example .env.e2e
+```
+
+Completa `.env.e2e` (no se versiona):
+
+```env
+E2E_BASE_URL=https://wnzgo4a0wi.execute-api.us-east-1.amazonaws.com
+E2E_DOCENTE_EMAIL=docente@email.com
+E2E_DOCENTE_PASSWORD=#Password123#
+E2E_ALUMNO_EMAIL=alumno@email.com
+E2E_ALUMNO_PASSWORD=#Password123#
+```
+
+Escribe los valores sin comillas ni comentarios en la misma línea. Las variables ya definidas en el entorno tienen prioridad sobre el archivo.
+
+Ejecución:
+
+```bash
+npx playwright install chromium   # solo la primera vez
+npm run e2e
+```
+
+La suite usa un solo worker y cada prueba inicia sesión por la pantalla de Cognito. Las pruebas que publican un video usan un título único y lo eliminan al terminar. El informe HTML queda en `playwright-report/`.
+
+Aún no hay E2E para credenciales inválidas, retorno a la ruta original tras iniciar sesión ni edición de un video (la edición no está implementada).
+
+### Rendimiento y accesibilidad (Lighthouse)
+
+Medición en móvil de `/login`, con la mediana de varias corridas (antes y después de las optimizaciones):
+
+| Métrica | Antes | Después |
+|---|---|---|
+| Rendimiento | 93 | 96 |
+| LCP | 3,0 s | 2,8 s |
+| CLS | 0 | 0 |
+| TBT | 0 ms | 0 ms |
+| Accesibilidad | 93 | 100 |
+
+Optimizaciones aplicadas: fuentes sin bloqueo de renderizado, caché y compresión gzip en `nginx.conf`, carga diferida de rutas con `React.lazy`, landmark `main` en el login y mejor contraste del texto secundario (`--muted`). La medición del catálogo con sesión persistente sigue pendiente. Los informes se guardan en `docs/lighthouse/`.
+
 ## Fuera de alcance por el momento
 
 Estos puntos no están implementados y no deben presentarse como funcionalidad completa:
@@ -217,15 +294,15 @@ Estos puntos no están implementados y no deben presentarse como funcionalidad c
 - **Notas privadas, comentarios y búsqueda avanzada**.
 - **Alta disponibilidad del sitio**: el servicio de ECS ejecuta una sola tarea.
 - **Permisos mínimos**: se usa `LabRole` por las restricciones del entorno académico; en producción se crearían roles con permisos mínimos.
-- **Despliegue automatizado**: no hay CI/CD ni infraestructura como código; el despliegue es manual.
-- **Pruebas automatizadas** del frontend y de las funciones Lambda.
+- **Despliegue automatizado**: no hay CI/CD de despliegue ni infraestructura como código; el despliegue es manual.
+- **Pruebas de las funciones Lambda**: las pruebas automatizadas cubren el frontend, no el código de las Lambdas.
 
 ## Seguridad y limitaciones conocidas
 
 - La autorización ocurre en el servidor: el authorizer de Cognito valida el token y cada Lambda vuelve a comprobar el grupo y, para completar o eliminar un video, que el usuario sea el autor (`owner_sub`). Las comprobaciones del frontend solo mejoran la experiencia.
 - El WebSocket se autoriza al conectar: una Lambda valida la firma, el emisor, la audiencia, el tipo y el vencimiento del ID token de Cognito. El token viaja en el query string de la URL; si se activan logs de acceso del stage, no debe registrarse la cadena de consulta.
 - El bucket es privado y sin acceso público. Los archivos solo se leen o escriben con URLs prefirmadas de corta duración.
-- No almacenar credenciales, tokens, llaves SSH ni contraseñas en Git. No usar variables `VITE_` para secretos.
+- Las contraseñas de la sección de usuarios de prueba son de cuentas creadas solo para la evaluación. No almacenar credenciales reales, tokens, llaves SSH ni contraseñas personales en Git. No usar variables `VITE_` para secretos.
 - El origen del sitio está fijo en tres lugares: la constante `ORIGIN` de cada Lambda, los métodos `OPTIONS` de la API y el CORS del bucket. Si cambia el dominio hay que actualizar los tres y el registro del cliente de Cognito.
 - En AWS Learner Lab, las credenciales y los recursos pueden reiniciarse al terminar la sesión. Tras reiniciar el laboratorio, comprobar que la tarea de ECS sigue activa y que el trigger de DynamoDB Streams de `edustream-ws-notify` sigue habilitado.
 
@@ -241,4 +318,4 @@ Estos puntos no están implementados y no deben presentarse como funcionalidad c
 - [Despliegue y pruebas](docs/despliegue.md)
 - [Pendientes](docs/pendientes.md)
 
-Los documentos de `docs/` conservan el estado del 9 de noviembre de 2026 (entrega intermedia) y aún describen el backend en EC2; deben actualizarse.
+Los documentos de `docs/` se actualizaron el 4 de diciembre de 2026 al estado serverless actual.

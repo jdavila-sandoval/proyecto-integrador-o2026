@@ -8,18 +8,19 @@ Estado al 4 de diciembre de 2026. La entrega es el domingo 6 de diciembre de 202
 - Catálogo, detalle, reproducción, publicación y eliminación con S3 y DynamoDB.
 - Avisos en tiempo real con WebSocket.
 - 111 pruebas unitarias, cobertura total de 96,85 % e integración continua en verde.
+- 7 de 7 pruebas E2E pasan contra el sitio desplegado, con `.env.e2e.example` y carga de `.env.e2e`.
 - Lighthouse de `/login` en móvil: rendimiento 96, LCP 2,8 s y accesibilidad 100.
+- Usuarios de prueba e instrucciones de E2E en el README.
 
 ## Pendiente
 
 | Prioridad | Tarea | Criterio de aceptación |
 |---|---|---|
 | 1 | Edición de metadatos de un video | Ruta `PATCH` en la API, página de edición solo para el autor y prueba E2E; o declararla fuera de alcance |
-| 1 | Completar las pruebas E2E | Edición CRUD, credenciales inválidas, retorno a la ruta original y `.env.e2e.example` |
-| 1 | Ejecutar la suite E2E completa | Las 7 pruebas actuales pasan tras corregir el selector ambiguo; revisar la prueba de tiempo real que falló |
+| 1 | E2E de credenciales inválidas | Se muestra un error y no se entra |
+| 1 | E2E de retorno a la ruta original | Tras iniciar sesión se vuelve a la ruta protegida solicitada |
 | 2 | Lighthouse del catálogo en móvil | Antes y después, con sesión persistente, tres corridas y mediana |
 | 2 | Evidencia de las optimizaciones | Cabeceras de caché y compresión, peso del JS y fuentes sin bloqueo, antes y después |
-| 2 | Actualizar el README | Pruebas, cobertura, Lighthouse y problemas conocidos |
 | 3 | Revisar avisos de `npm audit` | Actualizar dependencias o documentar el riesgo |
 
 ## Fuera de alcance declarado
