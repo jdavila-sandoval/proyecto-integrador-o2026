@@ -1,18 +1,6 @@
 export type UserRole = "Alumno" | "Profesor";
+export type VideoStatus = "ready" | "pending" | "metadata_only";
 
-export type AppRole = "alumno" | "docente";
-
-export interface AuthUser {
-  id: string;
-  name: string;
-  email: string;
-  role: AppRole;
-}
-
-export interface AuthResponse {
-  user: AuthUser;
-  token: string;
-}
 
 export interface NotificationState {
   message: string;
@@ -35,7 +23,7 @@ export interface RegisterFormData {
 }
 
 export interface VideoItem {
-  id: number | string;
+  id: string;
   title: string;
   subject: string;
   code: string;
@@ -48,16 +36,36 @@ export interface VideoItem {
   visibility?: "campus" | "group";
   progress?: number;
   currentTime?: string;
-  attachments?: AttachmentItem[];
+  status?: VideoStatus;
+  isOwner?: boolean;
+}
+
+export interface Subject {
+  id: string;
+  name: string;
+  code: string;
 }
 
 export interface VideoFormData {
   title: string;
-  subject: string;
-  code: string;
+  subject_id: string;
   unit: string;
   description: string;
   visibility: "campus" | "group";
+}
+
+export interface UploadTarget {
+  url: string;
+  fields: Record<string, string>;
+}
+
+export interface CreatedVideo extends VideoItem {
+  upload: UploadTarget;
+}
+
+export interface PlaybackInfo {
+  url: string;
+  expiresIn: number;
 }
 
 export type VideoFieldErrors = Partial<Record<keyof VideoFormData, string>>;
@@ -69,14 +77,3 @@ export interface CourseMetric {
   icon: string;
   tone: "purple" | "orange" | "blue" | "green";
 }
-
-export interface AttachmentItem {
-  id: string;
-  name: string;
-  filename: string;
-  mimeType: string;
-  size: number;
-  url: string;
-}
-
-export type RealtimeStatus = "conectado" | "reconectando" | "desconectado";

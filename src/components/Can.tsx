@@ -1,8 +1,18 @@
 import type { ReactNode } from "react";
-import { useAuth } from "../context/AuthContext";
-import type { AppRole } from "../types";
+import { useCurrentRole, type AppRole } from "../auth/CurrentUserContext";
 
-export function Can({ role, children }: { role: AppRole; children: ReactNode }) {
-  const { user } = useAuth();
-  return user?.role === role ? <>{children}</> : null;
+interface CanProps {
+  role: AppRole | AppRole[];
+  children: ReactNode;
+  fallback?: ReactNode;
+}
+
+export function Can({ role, children, fallback = null }: CanProps) {
+  const { role: current, loading } = useCurrentRole();
+
+  if (loading || !current) return <>{fallback}</>;
+
+  const allowed = Array.isArray(role) ? role.includes(current) : current === role;
+
+  return <>{allowed ? children : fallback}</>;
 }

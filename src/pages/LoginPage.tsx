@@ -1,35 +1,101 @@
-import { FormEvent, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { FormField } from "../components/FormField";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useLocation } from "react-router-dom";
+import { useAuth } from "react-oidc-context";
+
 import { Logo } from "../components/Logo";
-import { Notification } from "../components/Notification";
-import { useAuth } from "../context/AuthContext";
-import type { LoginFormData, NotificationState } from "../types";
+import { SESSION_EXPIRED_KEY } from "../auth/sessionFlags";
 
 export function LoginPage() {
-  const navigate = useNavigate();
+  const auth = useAuth();
   const location = useLocation();
-  const { login, error, loading, clearError } = useAuth();
-  const [form, setForm] = useState<LoginFormData>({ email: "", password: "", remember: false });
-  const [showPassword, setShowPassword] = useState(false);
-  const [notification, setNotification] = useState<NotificationState | null>(location.state?.message ? { type: "error", message: location.state.message } : null);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    clearError();
-    if (!form.email || !form.password) {
-      setNotification({ type: "error", message: "Completa tu correo y contraseña para continuar." });
-      return;
-    }
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [expired] = useState(
+    () => sessionStorage.getItem(SESSION_EXPIRED_KEY) === "1"
+  );
+
+  useEffect(() => {
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+  }, []);
+
+  const requestedPath: unknown = location.state?.returnTo;
+
+  const returnTo = 
+    typeof requestedPath === "string" &&
+    requestedPath.startsWith("/") &&
+    !requestedPath.startsWith("//")
+      ? requestedPath
+      : "/dashboard";
+  
+  const login = async () => {
+    setStarting(true);
+    setError(null);
+
     try {
-      await login(form.email, form.password);
-      setNotification({ type: "success", message: "Bienvenido de nuevo. Redirigiendo..." });
-      const destination = location.state?.from || "/dashboard";
-      window.setTimeout(() => navigate(destination, { replace: true }), 500);
-    } catch {
-      setNotification(null);
+      await auth.signinRedirect({
+        state: { returnTo }
+      });
+    } catch (reason) {
+      setError(
+        reason instanceof Error
+          ? reason.message
+          : "No se pudo iniciar el acceso a Cognito."
+      );
+      setStarting(false);
     }
   };
 
-  return <div className="auth-page"><div className="auth-decoration auth-decoration-one" /><div className="auth-decoration auth-decoration-two" /><div className="auth-shell"><Logo /><section className="auth-card"><div className="auth-heading"><div className="auth-icon">↗</div><h1>Iniciar Sesión</h1><p>Qué bueno verte de nuevo. Ingresa a tu espacio de aprendizaje.</p></div>{(notification || error) && <Notification notification={notification ?? { type: "error", message: error ?? "" }} />}<form onSubmit={submit}><FormField label="Correo Institucional" id="email" type="email"   placeholder="correo@edustream.mx" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /><FormField label="Contraseña" id="password" type={showPassword ? "text" : "password"} placeholder="••••••••" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })}><button className="password-toggle" type="button" onClick={() => setShowPassword(!showPassword)}>{showPassword ? "Ocultar" : "Mostrar"}</button></FormField><div className="form-options"><label className="check-label"><input type="checkbox" checked={form.remember} onChange={(e) => setForm({ ...form, remember: e.target.checked })} /> Recordar sesión</label><a href="#forgot">Olvidé mi contraseña</a></div><button className="button button-primary submit-button" type="submit" disabled={loading}>{loading ? "Ingresando..." : "Ingresar"} <span>→</span></button></form><p className="auth-switch">¿Aún no tienes cuenta? <Link to="/register">Regístrate aquí</Link></p></section><Link className="back-home" to="/">← Volver al inicio</Link></div></div>;
+  if (auth.isLoading) {
+    return <main>Comprobando sesión.</main>
+  }
+
+  if (auth.isAuthenticated) {
+    return <Navigate to={ returnTo } replace />;
+  }
+
+  return (
+    <main className="auth-page">
+      <div className="auth-decoration auth-decoration-one" />
+      <div className="auth-decoration auth-decoration-two" />
+
+      <div className="auth-shell">
+        <Logo />
+
+        <section className="auth-class">
+          <div className="auth-heading">
+            <h1>Iniciar sesión</h1>
+            <p>Accede a EduStream con tu cuenta.</p>
+          </div>
+
+          {expired && (
+            <p role="alert">
+              Tu sesión expiró o ya no es válida. Inicia sesión de nuevo.
+            </p>
+          )}
+
+          {( error || auth.error ) && (
+            <p role="alert">
+              { error ?? auth.error?.message }
+            </p>
+          )}
+
+          <button
+            className="button button-primary submit-button"
+            type="button"
+            disabled={ starting || Boolean(auth.activeNavigator) }
+            onClick={() => void login()}
+          >
+            { starting ? "Redirigiendo..." : "Continuar con Cognito" }
+          </button>
+
+          <p>El inicio de sesión se realiza en la página segura de Cognito.</p>
+        </section>
+
+        <Link className="back-home" to="/">
+          Volver al inicio
+        </Link>
+      </div>
+    </main>
+  )
 }
