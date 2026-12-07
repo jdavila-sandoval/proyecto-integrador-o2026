@@ -1,19 +1,22 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Logo } from "./Logo";
-import { useAuth } from "../context/AuthContext";
-import { useRealtimeStatus } from "../hooks/useRealtime";
+import { useAuth } from "react-oidc-context";
 
-export function PortalNavbar({
-  role,
-  onRoleChange,
-}: {
-  role: "Alumno" | "Docente";
-  onRoleChange: (role: "Alumno" | "Docente") => void;
-}) {
-  const { user, logout } = useAuth();
+import { Logo } from "./Logo";
+import { ConnectionStatus } from "./ConnectionStatus";
+import { LogoutButton } from "../auth/LogoutButton";
+import { useCurrentRole } from "../auth/CurrentUserContext";
+
+export function PortalNavbar() {
+  const auth = useAuth();
+  const { role } = useCurrentRole();
   const [profileOpen, setProfileOpen] = useState(false);
-  const realtimeStatus = useRealtimeStatus();
+
+  const displayName =
+    auth.user?.profile.name ?? auth.user?.profile.email ?? "Usuario";
+
+  const initials = displayName.trim().slice(0, 2).toUpperCase();
+
   return (
     <header className="portal-header">
       <div className="portal-nav container">
@@ -25,28 +28,26 @@ export function PortalNavbar({
             aria-label="Buscar en el portal"
           />
         </div>
-        <div className="role-toggle" aria-label="Rol actual">
-          <span className="profile-role-label">{user?.role === "docente" ? "Vista Docente" : "Vista Alumno"}</span>
-        </div>
-        <div className={`realtime-status realtime-${realtimeStatus}`} title={`Tiempo real: ${realtimeStatus}`}>
-          <span />
-          {realtimeStatus}
-        </div>
+        <ConnectionStatus />
+        <span className="role-badge">{role ?? "Sin rol"}</span>
         <div className="profile-wrap">
           <button
+            type="button"
             className="profile-button"
-            onClick={() => setProfileOpen(!profileOpen)}
+            aria-expanded={profileOpen}
+            onClick={() => setProfileOpen((open) => !open)}
           >
-            <span className="profile-avatar">{user?.name.slice(0, 2).toUpperCase() ?? "US"}</span>
+            <span className="profile-avatar">{initials}</span>
             <span className="profile-name">
-              {user?.name ?? "Usuario"}<small>{user?.role === "docente" ? "Docente" : "Alumno"}</small>
+              {displayName}
+              <small>Sesión autenticada</small>
             </span>
             <span>⌄</span>
           </button>
           {profileOpen && (
             <div className="profile-menu">
               <Link to="/">Ir a inicio</Link>
-              <button onClick={logout}>Cerrar sesión</button>
+              <LogoutButton />
             </div>
           )}
         </div>

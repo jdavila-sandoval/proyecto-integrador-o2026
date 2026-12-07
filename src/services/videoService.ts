@@ -1,29 +1,38 @@
-import type { VideoFormData, VideoItem } from "../types";
+import type {
+  CreatedVideo,
+  PlaybackInfo,
+  VideoFormData,
+  VideoItem,
+} from "../types";
 import { apiRequest } from "./apiClient";
 
 export const videoService = {
   list: () => apiRequest<VideoItem[]>("/videos"),
-  get: (id: string) => apiRequest<VideoItem>(`/videos/${encodeURIComponent(id)}`),
-  create: (data: VideoFormData) =>
-    apiRequest<VideoItem>("/videos", {
+
+  get: (id: string) =>
+    apiRequest<VideoItem>(`/videos/${encodeURIComponent(id)}`),
+
+  create: (data: VideoFormData, file: File) =>
+    apiRequest<CreatedVideo>("/videos", {
       method: "POST",
       body: JSON.stringify({
         ...data,
-        duration: "00:00",
-        uploadedAt: new Date().toLocaleDateString("es-MX", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-        }),
-        views: 0,
-        thumbnailClass: "thumb-blue",
+        content_type: file.type,
+        size_bytes: file.size,
       }),
     }),
-  update: (id: string | number, data: VideoFormData) =>
-    apiRequest<VideoItem>(`/videos/${encodeURIComponent(id)}`, {
-      method: "PATCH",
-      body: JSON.stringify(data),
+
+  complete: (id: string) =>
+    apiRequest<VideoItem>(`/videos/${encodeURIComponent(id)}/complete`, {
+      method: "POST",
     }),
-  remove: (id: string | number) =>
-    apiRequest<void>(`/videos/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
+  playback: (id: string) =>
+    apiRequest<PlaybackInfo>(`/videos/${encodeURIComponent(id)}/playback`),
+
+  remove: (id: string) =>
+    apiRequest<{ id: string; deleted: boolean }>(
+      `/videos/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
 };

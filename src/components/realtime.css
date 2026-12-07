@@ -1,0 +1,81 @@
+.rt-toasts {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 50;
+  display: grid;
+  gap: 10px;
+  width: min(360px, calc(100% - 32px));
+}
+.rt-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #bfe2ce;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 10px 25px #25303918;
+  font-size: 12px;
+}
+.rt-toast-text {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.rt-toast-text strong {
+  color: #26765c;
+}
+.rt-toast-text span {
+  overflow: hidden;
+  color: #3e4849;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rt-toast a {
+  color: var(--purple);
+  font-weight: 700;
+}
+.rt-toast button {
+  border: 0;
+  color: #596263;
+  background: transparent;
+  font-size: 20px;
+  line-height: 1;
+}
+.rt-toast a:focus-visible,
+.rt-toast button:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+.rt-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #596263;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.rt-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #8a9090;
+}
+.rt-status-conectado .rt-dot {
+  background: #3f9a73;
+}
+.rt-status-conectando .rt-dot,
+.rt-status-reconectando .rt-dot {
+  background: #e0a94a;
+}
+.rt-status-desconectado .rt-dot {
+  background: #ca665b;
+}
+@media (max-width: 570px) {
+  .rt-toasts {
+    right: 16px;
+    bottom: 16px;
+  }
+}

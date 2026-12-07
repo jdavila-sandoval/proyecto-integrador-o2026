@@ -1,11 +1,11 @@
 import type { VideoItem } from "../../types";
+import { formatDate } from "../../utils/formatDate";
 
 interface VideoRowProps {
   video: VideoItem;
   onPreview: (video: VideoItem) => void;
-  onEdit: (video: VideoItem) => void;
-  onDelete: (video: VideoItem) => void;
-  canManage?: boolean;
+  onEdit?: (video: VideoItem) => void;
+  onDelete?: (video: VideoItem) => void;
 }
 
 export function VideoRow({
@@ -13,7 +13,6 @@ export function VideoRow({
   onPreview,
   onEdit,
   onDelete,
-  canManage = true,
 }: VideoRowProps) {
   return (
     <div className="video-row">
@@ -28,7 +27,7 @@ export function VideoRow({
         </span>
       </div>
       <span className="video-row-duration">{video.duration}</span>
-      <span className="video-row-date">{video.uploadedAt}</span>
+      <span className="video-row-date">{formatDate(video.uploadedAt)}</span>
       <span className="video-row-views">{video.views}</span>
       <div className="row-actions">
         <button
@@ -37,7 +36,23 @@ export function VideoRow({
         >
           Ver
         </button>
-        {canManage && <><button onClick={() => onEdit(video)} aria-label={`Editar ${video.title}`}>Editar</button><button className="delete-action" onClick={() => onDelete(video)} aria-label={`Eliminar ${video.title}`}>⌫</button></>}
+        { onEdit && (
+          <button
+            onClick={() => onEdit(video)}
+            aria-label={`Editar ${video.title}`}
+          >
+            Editar
+          </button>
+        )}
+        { onDelete && (
+          <button
+            className="delete-action"
+            onClick={() => onDelete(video)}
+            aria-label={`Eliminar ${video.title}`}
+          >
+            ⌫
+          </button>
+        )}
       </div>
     </div>
   );
