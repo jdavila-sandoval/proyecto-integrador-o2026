@@ -2,6 +2,8 @@
 
 Plataforma académica para publicar y consultar material audiovisual organizado por materia. Los docentes suben y eliminan sus videos y los alumnos los consultan y reproducen, con autenticación real, almacenamiento en AWS y avisos en tiempo real.
 
+**URL pública (producción):** <https://wnzgo4a0wi.execute-api.us-east-1.amazonaws.com>
+
 ## Integrantes
 
 - Fabián Patricio Gaxiola Valades.
@@ -46,6 +48,7 @@ Cuentas de Cognito creadas solo para evaluar el proyecto. Sirven para iniciar se
 | Eliminación de videos propios | Funcional (Lambda y botón en el catálogo) |
 | Tiempo real: WebSocket API, 3 funciones Lambda y DynamoDB Streams | Funcional; avisos a alumnos y actualización del catálogo |
 | Pruebas unitarias e integración continua | 111 pruebas, cobertura total de 96,85 % y CI en verde |
+| Despliegue automático del frontend (CD) | GitHub Actions construye y sube la imagen a ECR y actualiza ECS tras cada merge a `main` si pasa CI |
 | Pruebas E2E con Playwright | 9 de 9 pasan contra el sitio desplegado (5 de diciembre de 2026) |
 
 ### Qué puede hacer cada rol
@@ -183,9 +186,20 @@ VITE_WS_URL=
 
 Las Lambdas y el bucket solo permiten por CORS el origen del sitio desplegado. Para probar desde `localhost:5173` contra la API real hay que cambiar temporalmente `ORIGIN` en las funciones y el CORS del bucket.
 
-### Desplegar el frontend
+### Desplegar el frontend (hosting y despliegue automático)
 
-El JavaScript compilado, con las URLs de las APIs y los datos de Cognito, va dentro de la imagen del contenedor. Para publicar un cambio hay que reconstruir la imagen, subirla a ECR y redesplegar el servicio de ECS. Los pasos completos están en [lambdas/RECONSTRUIR-IMAGEN-ECS.md](lambdas/RECONSTRUIR-IMAGEN-ECS.md).
+**Hosting elegido y justificación:** El frontend compilado (`dist/`) se sirve con **Nginx 1.27** dentro de un contenedor en **Amazon ECS**, detrás de un ALB y expuesto por una **HTTP API de API Gateway** con HTTPS (`https://wnzgo4a0wi.execute-api.us-east-1.amazonaws.com`). Se eligió esta arquitectura para mantener todo el sistema en AWS dentro de las restricciones del entorno académico (AWS Learner Lab), controlar directamente el ruteo SPA (`try_files $uri /index.html;` en [`nginx.conf`](nginx.conf)), la compresión `gzip` y las cabeceras de caché (`no-cache` en `index.html` e `immutable` en `/assets/`).
+
+**Despliegue automático desde `main`:** El workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) ejecuta primero el job `verify` (`npm run lint`, `npm run build` y `npm run test:coverage`). Cuando ocurre un `push`/merge a `main` y `verify` pasa en verde, se ejecuta automáticamente el job `deploy`:
+
+1. Valida que las 7 variables `VITE_*` estén definidas en GitHub (**Settings → Secrets and variables → Actions → Variables**).
+2. Autentica con AWS usando **GitHub Secrets** (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` y, en Learner Lab, `AWS_SESSION_TOKEN`).
+3. Construye la imagen Docker pasando las variables `VITE_*` como `--build-arg`, la etiqueta con el SHA del commit y `latest`, y la sube al repositorio ECR `edustream-web` (`us-east-1`).
+4. Ejecuta `aws ecs update-service --force-new-deployment` sobre el clúster `edustream` y servicio `edustream-web-service-hms2y9h6`, espera a `services-stable` y verifica `GET /health`.
+
+> En AWS Learner Lab las credenciales temporales expiran al terminar cada sesión del laboratorio; antes de hacer merge a `main` conviene renovar los 3 secrets de AWS en GitHub. También es posible relanzar el workflow manualmente desde la pestaña *Actions* (`workflow_dispatch`) sobre `main`.
+
+Si necesitas hacer un despliegue manual desde consola local o CloudShell, los pasos están en [lambdas/RECONSTRUIR-IMAGEN-ECS.md](lambdas/RECONSTRUIR-IMAGEN-ECS.md).
 
 ### Desplegar las Lambdas
 
@@ -301,7 +315,7 @@ Estos puntos no están implementados y no deben presentarse como funcionalidad c
 - **Notas privadas, comentarios y búsqueda avanzada**.
 - **Alta disponibilidad del sitio**: el servicio de ECS ejecuta una sola tarea.
 - **Permisos mínimos**: se usa `LabRole` por las restricciones del entorno académico; en producción se crearían roles con permisos mínimos.
-- **Despliegue automatizado**: no hay CI/CD de despliegue ni infraestructura como código; el despliegue es manual.
+- **Infraestructura como código y despliegue automático de Lambdas**: el frontend sí cuenta con despliegue automático desde `main` (GitHub Actions → ECR → ECS), pero las funciones Lambda y los recursos de AWS se gestionan manualmente.
 - **Pruebas de las funciones Lambda**: las pruebas automatizadas cubren el frontend, no el código de las Lambdas.
 
 ## Seguridad y limitaciones conocidas
